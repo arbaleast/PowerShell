@@ -1,4 +1,4 @@
-# New-SshHostDashboardWindow.ps1 - SSH 主机仪表盘的**整窗组装**(视图层)
+﻿# New-SshHostDashboardWindow.ps1 - SSH 主机仪表盘的**整窗组装**(视图层)
 #
 # 背景 (2026-10-31 sss 仪表盘重构, Goal 二):
 #   把主机选择从"普通单表格"升级为多区域仪表盘:
@@ -200,7 +200,7 @@ function New-SshHostDashboardWindow {
         [void]$window.Add($countLabel)
     }
 
-    # ---- 行 1: 分类导航(每个分类一个 Label, 当前分类用紫底高亮"色块") ----
+    # ---- 行 1: 分类导航(每个分类一个 Label, 当前分类用品牌青底黑字的小色块) ----
     $categoryLabels = [System.Collections.Generic.List[object]]::new()
     $x = 1
     foreach ($cat in @($Categories)) {
@@ -246,9 +246,14 @@ function New-SshHostDashboardWindow {
         [void]$window.Add($detailPanel.View)
     }
 
-    # ---- 行 H-2: 信息行 / 搜索框(同一行两种形态, 靠 Visible 切换) ----
-    $infoLabel = New-DashLabel -X 0 -Y $infoRow -W $WindowWidth -H 1 `
-        -Text (Get-SshHostListClip -Text $InfoText -Width $WindowWidth) -Scheme $Theme.Hint
+    # ---- 行 H-2: 信息行 / 搜索框(搜索态右侧保留计数槽, 不吞掉命中数) ----
+    $searchCountWidth = if ($WindowWidth -ge 36) { [Math]::Min(16, [Math]::Max(8, [int][Math]::Floor($WindowWidth / 4))) } else { 0 }
+    $searchFieldWidth = [Math]::Max(4, $WindowWidth - 10 - $(if ($searchCountWidth -gt 0) { $searchCountWidth + 1 } else { 0 }))
+    $infoX = if ($SearchActive -and $searchCountWidth -gt 0) { $WindowWidth - $searchCountWidth } else { 0 }
+    $infoW = if ($SearchActive -and $searchCountWidth -gt 0) { $searchCountWidth } else { $WindowWidth }
+    $infoAlign = if ($SearchActive -and $searchCountWidth -gt 0) { 'End' } else { 'Start' }
+    $infoLabel = New-DashLabel -X $infoX -Y $infoRow -W $infoW -H 1 `
+        -Text (Get-SshHostListClip -Text $InfoText -Width $infoW) -Scheme $Theme.Hint -Align $infoAlign
     [void]$window.Add($infoLabel)
 
     $searchPrompt = New-DashLabel -X 1 -Y $infoRow -W 8 -H 1 -Text '搜索: ' -Scheme $Theme.Accent
@@ -261,31 +266,34 @@ function New-SshHostDashboardWindow {
     $searchField = [System.Activator]::CreateInstance($searchType)
     $searchField.X = $posAbsolute.Invoke($null, @(9))
     $searchField.Y = $posAbsolute.Invoke($null, @($infoRow))
-    $searchField.Width = $dimAbsolute.Invoke($null, @([Math]::Max(4, $WindowWidth - 10)))
+    $searchField.Width = $dimAbsolute.Invoke($null, @($searchFieldWidth))
     $searchField.Height = $dimAbsolute.Invoke($null, @(1))
     $searchField.Text = $SearchText
     $searchField.CanFocus = $true
     [void]$searchField.SetScheme($Theme.Text)
     $searchPrompt.Visible = $SearchActive
     $searchField.Visible = $SearchActive
-    $infoLabel.Visible = -not $SearchActive
+    $infoLabel.Visible = (-not $SearchActive) -or ($searchCountWidth -gt 0)
     [void]$window.Add($searchPrompt)
     [void]$window.Add($searchField)
 
-    # ---- 行 H-1: 底部快捷键栏(纯展示 Label; 键位由编排层的 KeyDown 处理器实现) ----
-    # ★ 为什么用 Label 而不是 StatusBar+Shortcut(2026-10-31 反射实测):
+    # ---- 行 H-1: 底部快捷键栏(两段色容器: 键名 Accent + 标签 Hint) ----
+    # ★ 为什么用容器 View + 子 Label 而不是 StatusBar+Shortcut(2026-10-31 反射实测):
     #   TG 2.4.10 的 Shortcut 用 `Key.ToString()` 渲染键名, 而 Key 的静态属性
     #   只有 A-Z / D0-D9 / 导航键 —— **没有** '/' 这种符号键, 也没有 '↑↓'
     #   这种组合键(Key(string) 构造对多字符串直接抛 "Invalid key string")。
-    #   用 StatusBar 只能把该项退化成一个真实键(如 Esc), 于是底栏会把
-    #   "↑↓ 选择主机" 渲染成 "Esc 选择主机" —— 底栏与真实键位**不一致**。
-    #   Label 让我们**逐字**写出 Goal 要求的键位清单, 并且能自己算宽度预算
-    #   (StatusBar 不换行, 放不下就在右端硬截断, 见 tui-dashboard.md §2.4)。
+    #   自建容器 + 子 Label 既能逐字写出 Goal 要求的键位清单、自己算宽度预算,
+    #   又能把键名(BrightCyan)与标签(DarkGray)分层渲染, 与 tmux 屏底栏同构。
     $shortcutDefs = @(Get-SshHostShortcutDef -Area $(if ($SearchActive) { 'Search' } else { 'List' }))
-    $shortcutText = Get-SshHostShortcutText -Defs $shortcutDefs -Width $WindowWidth
-    $shortcutBar = New-DashLabel -X 0 -Y $statusRow -W $WindowWidth -H 1 -Text $shortcutText -Scheme $Theme.Hint
+    $selectedDefs = @(Select-SshHostShortcutItem -Defs $shortcutDefs -Width $WindowWidth)
+    $shortcutBar = [System.Activator]::CreateInstance($tg.Types.View)
+    $shortcutBar.X = $posAbsolute.Invoke($null, @(0))
+    $shortcutBar.Y = $posAbsolute.Invoke($null, @($statusRow))
+    $shortcutBar.Width = $dimAbsolute.Invoke($null, @([Math]::Max(1, $WindowWidth)))
+    $shortcutBar.Height = $dimAbsolute.Invoke($null, @(1))
+    [void]$shortcutBar.SetScheme($Theme.Hint)
+    Set-SshHostShortcutBarContent -Bar $shortcutBar -Defs $shortcutDefs -Width $WindowWidth -Theme $Theme -Tgui $tg
     [void]$window.Add($shortcutBar)
-    $selectedDefs = @($shortcutDefs | Where-Object { $shortcutText.Contains([string]$_.Key) })
 
     $layout = [PSCustomObject]@{
         TitleRow    = $titleRow
@@ -369,6 +377,127 @@ function Get-SshHostShortcutDef {
     )
 }
 
+function Select-SshHostShortcutItem {
+    <#
+    .SYNOPSIS
+        按可用宽度从快捷键定义中选出可显示项(按 Order 排序返回)。
+    #>
+    [CmdletBinding()]
+    [OutputType([object[]])]
+    param(
+        [Parameter(Mandatory = $false)]
+        [AllowEmptyCollection()]
+        [object[]]$Defs = @(),
+
+        [Parameter(Mandatory = $true)]
+        [int]$Width
+    )
+
+    if (-not $Defs -or @($Defs).Count -eq 0) { return @() }
+
+    $separatorWidth = 3
+    $budget = [Math]::Max(0, $Width - 1)
+
+    $chosen = [System.Collections.Generic.List[object]]::new()
+    $used = 0
+    foreach ($def in (@($Defs) | Sort-Object -Property Priority)) {
+        $cost = (Get-TguiTextWidth -Text ([string]$def.Key)) + 1 + (Get-TguiTextWidth -Text ([string]$def.Label))
+        $total = if ($chosen.Count -eq 0) { $cost } else { $used + $separatorWidth + $cost }
+        if ($total -gt $budget) {
+            if ($chosen.Count -eq 0) {
+                $chosen.Add($def)
+            }
+            break
+        }
+        $chosen.Add($def)
+        $used = $total
+    }
+
+    return @($chosen | Sort-Object -Property Order)
+}
+
+function Set-SshHostShortcutBarContent {
+    <#
+    .SYNOPSIS
+        用两段色(键名 Accent + 标签 Hint)填充底部快捷键栏容器。
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Bar,
+
+        [Parameter(Mandatory = $false)]
+        [AllowEmptyCollection()]
+        [object[]]$Defs = @(),
+
+        [Parameter(Mandatory = $true)]
+        [int]$Width,
+
+        [Parameter(Mandatory = $true)]
+        [object]$Theme,
+
+        [Parameter(Mandatory = $false)]
+        [object]$Tgui = $null
+    )
+
+    $tg = if ($null -ne $Tgui) { $Tgui } else { Get-TguiContext }
+    $static = [System.Reflection.BindingFlags]'Public,Static'
+    $posAbsolute = $tg.Types.Pos.GetMethods($static) |
+        Where-Object { $_.Name -eq 'Absolute' -and $_.GetParameters().Count -eq 1 } |
+        Select-Object -First 1
+    $dimAbsolute = $tg.Types.Dim.GetMethods($static) |
+        Where-Object { $_.Name -eq 'Absolute' -and $_.GetParameters().Count -eq 1 } |
+        Select-Object -First 1
+    $labelType = $tg.Types.Label
+
+    try { [void]$Bar.RemoveAll() } catch {
+        Write-Verbose "[Set-SshHostShortcutBarContent] 清空旧子视图失败: $($_.Exception.Message)"
+    }
+
+    $items = @(Select-SshHostShortcutItem -Defs $Defs -Width $Width)
+    if ($items.Count -eq 0) { return }
+
+    $x = 0
+    for ($i = 0; $i -lt $items.Count; $i++) {
+        $remain = $Width - $x
+        if ($remain -le 0) { break }
+
+        $keyText = Get-SshHostListClip -Text ([string]$items[$i].Key) -Width $remain
+        $keyW = Get-TguiTextWidth -Text $keyText
+        if ($keyW -gt 0) {
+            $keyLbl = [System.Activator]::CreateInstance($labelType)
+            $keyLbl.Text = $keyText
+            $keyLbl.X = $posAbsolute.Invoke($null, @($x))
+            $keyLbl.Y = $posAbsolute.Invoke($null, @(0))
+            $keyLbl.Width = $dimAbsolute.Invoke($null, @($keyW))
+            $keyLbl.Height = $dimAbsolute.Invoke($null, @(1))
+            [void]$keyLbl.SetScheme($Theme.Accent)
+            [void]$Bar.Add($keyLbl)
+            $x += $keyW
+        }
+
+        $remain = $Width - $x
+        if ($remain -le 0) { break }
+
+        $sep = if ($i -lt $items.Count - 1) { ' │ ' } else { '' }
+        $tailRaw = ' ' + [string]$items[$i].Label + $sep
+        $tailText = Get-SshHostListClip -Text $tailRaw -Width $remain
+        $tailW = Get-TguiTextWidth -Text $tailText
+        if ($tailW -gt 0) {
+            $tailLbl = [System.Activator]::CreateInstance($labelType)
+            $tailLbl.Text = $tailText
+            $tailLbl.X = $posAbsolute.Invoke($null, @($x))
+            $tailLbl.Y = $posAbsolute.Invoke($null, @(0))
+            $tailLbl.Width = $dimAbsolute.Invoke($null, @($tailW))
+            $tailLbl.Height = $dimAbsolute.Invoke($null, @(1))
+            [void]$tailLbl.SetScheme($Theme.Hint)
+            [void]$Bar.Add($tailLbl)
+            $x += $tailW
+        }
+    }
+}
+
 function Get-SshHostShortcutText {
     <#
     .SYNOPSIS
@@ -412,36 +541,14 @@ function Get-SshHostShortcutText {
         [int]$Width
     )
 
-    if (-not $Defs -or @($Defs).Count -eq 0) { return '' }
+    $chosen = @(Select-SshHostShortcutItem -Defs $Defs -Width $Width)
+    if ($chosen.Count -eq 0) { return '' }
 
     $separator = ' │ '
-    $separatorWidth = 3
-    $budget = [Math]::Max(0, $Width - 1)
-
-    # ---- 1. 按优先级挑能放下的项 ----
-    $chosen = [System.Collections.Generic.List[object]]::new()
-    $used = 0
-    foreach ($def in (@($Defs) | Sort-Object -Property Priority)) {
-        $cost = (Get-TguiTextWidth -Text ([string]$def.Key)) + 1 + (Get-TguiTextWidth -Text ([string]$def.Label))
-        $total = if ($chosen.Count -eq 0) { $cost } else { $used + $separatorWidth + $cost }
-        if ($total -gt $budget) {
-            # 放不下就停: 保持"优先级前缀"语义, 不让低优先级的窄项插队
-            if ($chosen.Count -eq 0) {
-                # 连第一项都放不下(极窄终端): 至少给一项, 由调用方裁剪
-                $chosen.Add($def)
-            }
-            break
-        }
-        $chosen.Add($def)
-        $used = $total
-    }
-
-    # ---- 2. 按显示序渲染 ----
-    $parts = @($chosen | Sort-Object -Property Order | ForEach-Object {
+    $parts = @($chosen | ForEach-Object {
             '{0} {1}' -f [string]$_.Key, [string]$_.Label
         })
     $text = ($parts -join $separator)
 
-    # ---- 3. 兜底裁剪(理论上不会触发, 但绝不返回超宽文本) ----
     return (Get-SshHostListClip -Text $text -Width $Width)
 }

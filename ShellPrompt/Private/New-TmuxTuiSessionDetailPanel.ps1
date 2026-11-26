@@ -176,32 +176,34 @@ function New-TmuxTuiSessionDetailPanel {
     $winRows = [System.Collections.Generic.List[object]]::new()
 
     # ---------- 右下区: TERMINAL PREVIEW(贴底) ----------
-    # 预览块固定 11 行(标题 1 + 上框 1 + 内容 8 + 下框 1), 锚在面板底部。
+    # ★ 2026-11-26 纵向响应式(修复矮终端重叠): 预览块高度按面板高度分级。
+    #   旧实现**固定 11 行**且只把标题行夹到 >=5, 于是:
+    #     面板高 16..17 时预览上框与窗口区首行落在同一行(后加的窗口 Label
+    #     盖掉框线); 面板高 <=11 时框线整块溢出容器被裁 —— 两种都无提示。
+    #   现分级(< 10 整块不建; 10..17 压到 3 行内容; >=18 全展开),
+    #   并且窗口区的下边界改为"预览标题行 - 1", 两者不再可能重叠。
     $previewBlockHeight = 11
-    $previewTitleRow = [Math]::Max(5, $Height - $previewBlockHeight)
-    $previewTitle = Add-PanelLabel -X 0 -Y $previewTitleRow -W $Width -Text '' -Scheme $Theme.ForestAccent
-    # 主题标识 #9b871512: 贴在预览标题行**右侧**(DarkGray, 弱化成角标)。
-    # 它是纯装饰, 不能抢预览标题的注意力 —— 所以用暗灰而不是竹青。
-    # 宽度按 "#9b871512" 的显示宽 + 2 留白, 右对齐到面板右缘;
-    # 预览标题的宽度相应收窄, 两片**不重叠**。
-    $badgeText = '#9b871512'
-    $badgeWidth = (Get-TguiTextWidth -Text $badgeText) + 2
-    if ($badgeWidth -gt $Width) { $badgeWidth = 0 }
-    $previewBadge = Add-PanelLabel -X 0 -Y $previewTitleRow -W $Width -Text $badgeText -Scheme $Theme.ForestFrame
-    if ($badgeWidth -gt 0) {
-        $previewBadge.X = $posAbsolute.Invoke($null, @([Math]::Max(0, $Width - $badgeWidth)))
-        $previewBadge.Width = $dimAbsolute.Invoke($null, @($badgeWidth))
-        $alignEnum = $labelType.GetProperty('TextAlignment').PropertyType
-        try { $previewBadge.TextAlignment = [Enum]::Parse($alignEnum, 'End') }
-        catch { Write-Verbose "[New-TmuxTuiSessionDetailPanel] 主题角标右对齐失败: $($_.Exception.Message)" }
-        # 预览标题收窄, 避免与角标重叠
-        $previewTitle.Width = $dimAbsolute.Invoke($null, @([Math]::Max(1, $Width - $badgeWidth)))
-    }
-    $previewBoxTop = Add-PanelLabel -X 0 -Y ($previewTitleRow + 1) -W $Width -Text '' -Scheme $Theme.ForestPreviewBox
+    if ($Height -lt 18) { $previewBlockHeight = 6 }
+    if ($Height -lt 10) { $previewBlockHeight = 0 }
+    $previewContentRows = if ($previewBlockHeight -gt 0) { $previewBlockHeight - 3 } else { 0 }
+
+    $previewTitle = $null
+    $previewBoxTop = $null
+    $previewBoxBottom = $null
     $previewRows = [System.Collections.Generic.List[object]]::new()
-    $previewBoxBottom = Add-PanelLabel -X 0 -Y ($previewTitleRow + 10) -W $Width -Text '' -Scheme $Theme.ForestPreviewBox
-    # 预览内容行的起始行号(供 Update-TmuxTuiPreviewBox 复用)
-    $previewContentTop = $previewTitleRow + 2
+    $previewTitleRow = -1
+    $previewContentTop = -1
+    # PreviewBadge 字段保留(恒 $null): 旧的 #9b871512 主题角标已移除 ——
+    # 构建哈希是开发者内部信息, 不该占用用户可见像素。
+    $previewBadge = $null
+    if ($previewBlockHeight -gt 0) {
+        $previewTitleRow = [Math]::Max(5, $Height - $previewBlockHeight)
+        $previewTitle = Add-PanelLabel -X 0 -Y $previewTitleRow -W $Width -Text '' -Scheme $Theme.ForestAccent
+        $previewBoxTop = Add-PanelLabel -X 0 -Y ($previewTitleRow + 1) -W $Width -Text '' -Scheme $Theme.ForestPreviewBox
+        $previewBoxBottom = Add-PanelLabel -X 0 -Y ($previewTitleRow + $previewBlockHeight - 1) -W $Width -Text '' -Scheme $Theme.ForestPreviewBox
+        # 预览内容行的起始行号(供 Update-TmuxTuiPreviewBox 复用)
+        $previewContentTop = $previewTitleRow + 2
+    }
 
     $sections.Add([PSCustomObject]@{ Name = 'Session'; Title = $sec1Title }) | Out-Null
     $sections.Add([PSCustomObject]@{ Name = 'Summary'; Title = $summaryTitle }) | Out-Null
@@ -232,6 +234,8 @@ function New-TmuxTuiSessionDetailPanel {
         # 预览块的行几何(供 Update-TmuxTuiPreviewBox 复用槽位)
         PreviewContentTop = $previewContentTop
         PreviewBlockHeight = $previewBlockHeight
+        PreviewContentRows = $previewContentRows
+        PreviewTitleRow = $previewTitleRow
         # 已应用方案登记(SetScheme 不是幂等 no-op, 等值跳过能缩小脏区)
         AppliedSchemes = @{}
         # 原值登记: 详情区有多个字段, 上下移动时大部分字段的**原值**与上一行
@@ -415,17 +419,24 @@ function Update-TmuxTuiWindowRow {
     $theme = $Panel.Theme
     $width = [int]$Panel.Width
     # 行分配:
-    #   5      WINDOWS & ACTIVE PROCESSES 标题
+    #   4      WINDOWS & ACTIVE PROCESSES 标题
     #   6..N   窗口行(每窗口 2 行)
-    #   N+1..  预览区: 标题 / 上框 / 内容(最多 8 行) / 下框
-    # 预览区固定 11 行, **贴底**; 窗口区吃中间剩下的空间。
+    #   N+1..  预览区: 标题 / 上框 / 内容(8 或 3 行) / 下框
+    # ★ 2026-11-26 纵向断点: 预览块高度由面板高度决定(11 / 6 / 0),
+    #   窗口区的下边界改为"预览标题行 - 1", 不再用 Height - block - 2 反推 ——
+    #   后者在矮面板上会把窗口行压到预览框上(互相覆盖)。
     $previewBlockHeight = 11
     if ($null -ne $Panel.PSObject.Properties['PreviewBlockHeight']) {
         $previewBlockHeight = [int]$Panel.PreviewBlockHeight
     }
     $zoneTop = 6
-    $zoneBottom = [int]$Panel.Height - $previewBlockHeight - 2
-    if ($zoneBottom -lt $zoneTop) { $zoneBottom = $zoneTop }
+    if ($previewBlockHeight -gt 0 -and $null -ne $Panel.PSObject.Properties['PreviewTitleRow'] -and [int]$Panel.PreviewTitleRow -ge 0) {
+        $zoneBottom = [int]$Panel.PreviewTitleRow - 1
+    }
+    else {
+        $zoneBottom = [int]$Panel.Height - 1
+    }
+    if ($zoneBottom -lt $zoneTop) { $zoneBottom = $zoneTop - 1 }
 
     $static = [System.Reflection.BindingFlags]'Public,Static'
     $posAbsolute = $Panel.Tgui.Types.Pos.GetMethods($static) |
@@ -447,7 +458,9 @@ function Update-TmuxTuiWindowRow {
     #   (第 2k 行 = 窗口名, 第 2k+1 行 = 路径), 槽位索引与行号一一对应。
     if ($null -eq $Panel.WinRows -or @($Panel.WinRows).Count -eq 0) {
         $rows = [System.Collections.Generic.List[object]]::new()
-        $cap = [Math]::Max(1, $zoneBottom - $zoneTop + 1)
+        # 槽位 = 可用行数; 一行都放不下时不建(避免空 Label 压在预览标题上)
+        $cap = $zoneBottom - $zoneTop + 1
+        if ($cap -lt 1) { $cap = 0 }
         for ($i = 0; $i -lt $cap; $i++) {
             # 活动标记列(2 列): 只在"窗口名行"存在(偶数槽位), 路径行不需要。
             # 拆出来是为了让 `*` 能用 BrightGreen、窗口名用 BrightWhite。
@@ -563,6 +576,9 @@ function Update-TmuxTuiPreviewBox {
 
     $theme = $Panel.Theme
     $width = [int]$Panel.Width
+    # ★ 2026-11-26 纵向断点: 面板太矮时预览块整体不建(PreviewBlockHeight = 0),
+    #   此时 PreviewBoxTop/Bottom 为 $null —— 直接跳过, 不要在原处建半截框。
+    if ($null -eq $Panel.PreviewBoxTop -or $null -eq $Panel.PreviewBoxBottom) { return }
     # ★ 字符串乘法(不是 @(...) 数组乘法): 后者会被 $OFS=' ' 拼成 '─ ─ ─ …',
     #   框线宽度会翻倍并撑破面板。详见 New-TmuxTuiSessionDetailPanel 里的分隔线注释。
     $boxTop = [string][char]0x250C + (([string][char]0x2500) * ($width - 2)) + [string][char]0x2510
@@ -574,11 +590,16 @@ function Update-TmuxTuiPreviewBox {
     if ([string]$Panel.PreviewBoxBottom.Text -cne $boxBottom) { $Panel.PreviewBoxBottom.Text = $boxBottom }
     [void]$Panel.PreviewBoxBottom.SetScheme($theme.ForestPreviewBox)
 
-    # 内容区槽位化: 最多 8 行
+    # 内容区槽位化: 行数由断点决定(>=18 行面板 8 行 / 矮面板 3 行 / 隐藏时 0)
     $contentTop = 7
     if ($null -ne $Panel.PSObject.Properties['PreviewContentTop']) {
         $contentTop = [int]$Panel.PreviewContentTop
     }
+    $contentRows = 8
+    if ($null -ne $Panel.PSObject.Properties['PreviewContentRows']) {
+        $contentRows = [int]$Panel.PreviewContentRows
+    }
+    if ($contentRows -lt 1) { return }
     if ($null -eq $Panel.PreviewRows -or @($Panel.PreviewRows).Count -eq 0) {
         $rows = [System.Collections.Generic.List[object]]::new()
         $static = [System.Reflection.BindingFlags]'Public,Static'
@@ -588,7 +609,7 @@ function Update-TmuxTuiPreviewBox {
         $dimAbsolute = $Panel.Tgui.Types.Dim.GetMethods($static) |
             Where-Object { $_.Name -eq 'Absolute' -and $_.GetParameters().Count -eq 1 } |
             Select-Object -First 1
-        for ($i = 0; $i -lt 8; $i++) {
+        for ($i = 0; $i -lt $contentRows; $i++) {
             $lbl = [System.Activator]::CreateInstance($Panel.Tgui.Types.Label)
             $lbl.Text = ''
             $lbl.Width = $dimAbsolute.Invoke($null, @($width))

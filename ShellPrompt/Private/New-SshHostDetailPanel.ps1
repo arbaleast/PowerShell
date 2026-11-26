@@ -1,4 +1,4 @@
-# New-SshHostDetailPanel.ps1 - 仪表盘右侧主机详情面板(多卡片 + 就地更新)
+﻿# New-SshHostDetailPanel.ps1 - 仪表盘右侧主机详情面板(多卡片 + 就地更新)
 #
 # 背景 (2026-10-31 sss 仪表盘重构):
 #   右侧详情必须把"本地立刻知道的信息"和"需要远端查询的信息"分开:
@@ -65,7 +65,7 @@ function Get-SshHostDetailCardPlan {
     # 每张卡片之间留 1 行空隙
     $gap = 1
 
-    $conn = $connMin
+    $conn = [Math]::Min($connMin, [Math]::Max(3, $Height))
     $act = 0
     $tags = 0
     $infra = 0
@@ -74,11 +74,11 @@ function Get-SshHostDetailCardPlan {
     if ($Height -ge $needed + $gap + $tagsMin) { $tags = $tagsMin; $needed += $gap + $tagsMin }
     if ($HasInfrastructure -and $Height -ge $needed + $gap + $infraMin) { $infra = $infraMin; $needed += $gap + $infraMin }
 
-    # 剩余高度: 先给 Connection(最多 +2), 再给 Activity(最多 +1), 再给 Tags
-    $spare = $Height - $needed
+    # 剩余高度: 先给 Connection(最多 +2), 再给 Activity(最多 +1);
+    # Tags 只有 2 个字段(4 行即满), 不把全部余高灌给 Tags 以免出现大段带边框空白。
+    $spare = [Math]::Max(0, $Height - $needed)
     if ($spare -gt 0) { $give = [Math]::Min(2, $spare); $conn += $give; $spare -= $give }
     if ($spare -gt 0 -and $act -gt 0) { $give = [Math]::Min(1, $spare); $act += $give; $spare -= $give }
-    if ($spare -gt 0 -and $tags -gt 0) { $tags += $spare; $spare = 0 }
 
     return [PSCustomObject]@{
         Connection     = $conn
@@ -530,7 +530,7 @@ function Set-SshHostDetailRemote {
         if ([string]$Detail.Status -eq 'Online') {
             if ($Detail.ElapsedMs) { $statusText = '{0} · {1}ms' -f $statusText, $Detail.ElapsedMs }
         }
-        elseif ([string]$Detail.Status -eq 'Offline') {
+        elseif ([string]$Detail.Status -in @('Offline', 'Failed')) {
             if ([string]$Detail.ErrorCode) { $statusText = '{0} · {1}' -f $statusText, [string]$Detail.ErrorCode }
         }
         # ★ 用 Set-SshHostDetailLabelText(带 -ceq 等值守卫), 不要直接赋值:
@@ -541,6 +541,9 @@ function Set-SshHostDetailRemote {
         $scheme = switch ([string]$Detail.Status) {
             'Online' { $theme.Online }
             'Offline' { $theme.Offline }
+            # ★ 2026-11-26: 探测作业失败的终态从 Unknown 拆出来, 用红色与
+            #   "还没探过"(灰)区分 —— 两者都写成"未知"时用户不知道该不该重试。
+            'Failed' { $theme.Offline }
             default { $theme.Unknown }
         }
         Set-SshHostDetailLabelScheme -Panel $Panel -Key 'Status' -Scheme $scheme

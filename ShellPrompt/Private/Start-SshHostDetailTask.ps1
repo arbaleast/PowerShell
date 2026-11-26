@@ -145,8 +145,14 @@ function Receive-SshHostDetailTask {
 
         归一化契约(与 Get-SshHostDetail 的返回字段完全一致, 调用方无需分支):
           - Completed 且有结果   -> 原样返回该详情对象;
-          - Completed 但无结果   -> Status='Unknown', ErrorCode='E_UNKNOWN';
-          - Failed / Stopped     -> Status='Unknown', ErrorCode='E_UNKNOWN', ErrorMessage 带原因。
+          - Completed 但无结果   -> Status='Failed', ErrorCode='E_PROBE_FAILED';
+          - Failed / Stopped     -> Status='Failed', ErrorCode='E_PROBE_FAILED',
+                                    ErrorMessage 带原因。
+        ★ 2026-11-26: 这三种"作业没给出结果"的终态从 Status='Unknown' 改成
+          'Failed'。原因是 Unknown 在界面上等于"还没探过", 于是失败的机器
+          永远显示灰色空心点, 用户看不出"连不上"还是"没轮到"。'Failed'
+          在列表里是红色 ×, 详情卡写 `× 失败 · E_PROBE_FAILED`, 与"未探测"
+          彻底分开(状态展示见 Get-SshHostStatusPresentation)。
         无论哪种终态, 作业都会在这里被 Remove-Job 清理(每个任务只收割一次)。
 
     .PARAMETER Task
@@ -191,15 +197,15 @@ function Receive-SshHostDetailTask {
                 $first = @($jobError)[0]
                 $reason = if ($first.Exception) { $first.Exception.Message } else { [string]$first }
             }
-            return ConvertTo-SshHostDetailResult -HostName $hostName -Status 'Unknown' `
-                -ErrorCode 'E_UNKNOWN' -ErrorMessage "详情探测失败($state): $reason"
+            return ConvertTo-SshHostDetailResult -HostName $hostName -Status 'Failed' `
+                -ErrorCode 'E_PROBE_FAILED' -ErrorMessage "详情探测失败($state): $reason"
         }
 
         if ($jobError -and @($jobError).Count -gt 0) {
             $first = @($jobError)[0]
             $message = if ($first.Exception) { $first.Exception.Message } else { [string]$first }
-            return ConvertTo-SshHostDetailResult -HostName $hostName -Status 'Unknown' `
-                -ErrorCode 'E_UNKNOWN' -ErrorMessage "详情探测失败: $message"
+            return ConvertTo-SshHostDetailResult -HostName $hostName -Status 'Failed' `
+                -ErrorCode 'E_PROBE_FAILED' -ErrorMessage "详情探测失败: $message"
         }
 
         # 作业可能夹杂 Write-Verbose/警告等输出: 只认最后一个带 Status 字段的对象
@@ -210,8 +216,8 @@ function Receive-SshHostDetailTask {
             }
         }
         if ($null -eq $detail) {
-            return ConvertTo-SshHostDetailResult -HostName $hostName -Status 'Unknown' `
-                -ErrorCode 'E_UNKNOWN' -ErrorMessage '详情探测作业没有返回结果'
+            return ConvertTo-SshHostDetailResult -HostName $hostName -Status 'Failed' `
+                -ErrorCode 'E_PROBE_FAILED' -ErrorMessage '详情探测作业没有返回结果'
         }
         return $detail
     }

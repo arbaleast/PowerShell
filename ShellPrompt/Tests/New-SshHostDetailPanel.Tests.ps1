@@ -1,4 +1,4 @@
-# New-SshHostDetailPanel.Tests.ps1 - SSH 主机仪表盘**右侧详情面板**的契约测试
+﻿# New-SshHostDetailPanel.Tests.ps1 - SSH 主机仪表盘**右侧详情面板**的契约测试
 #
 # 覆盖 (2026-10-31 sss 仪表盘视图层):
 #   1. Get-SshHostDetailCardPlan: Connection 永远保留; Activity/Tags 只在高度够
@@ -49,11 +49,16 @@ Describe 'Get-SshHostDetailCardPlan: 卡片高度分配' {
         $with.Infrastructure | Should -BeGreaterThan 0
     }
 
-    It '卡片总高不超出可用高度(>= Connection 最小高度 7 的区间)' {
-        foreach ($h in 7..60) {
+    It '卡片总高不超出可用高度(含矮屏 Height=6..60)' {
+        foreach ($h in 6..60) {
             $plan = & $script:mod { param($x) Get-SshHostDetailCardPlan -Height $x } $h
             $plan.Total | Should -BeLessOrEqual $h -Because "高度 $h 下卡片总高不能溢出"
         }
+    }
+
+    It 'Tags 卡片不吞占多余高度(31 行下保持 4 行紧凑高度)' {
+        $plan = & $script:mod { Get-SshHostDetailCardPlan -Height 31 }
+        $plan.Tags | Should -BeLessOrEqual 4
     }
 
     It '极小高度下只剩 Connection 一张卡片' {

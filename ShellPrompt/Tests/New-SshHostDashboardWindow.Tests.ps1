@@ -1,4 +1,4 @@
-# New-SshHostDashboardWindow.Tests.ps1 - SSH 主机仪表盘**整窗组装**的契约测试
+﻿# New-SshHostDashboardWindow.Tests.ps1 - SSH 主机仪表盘**整窗组装**的契约测试
 #
 # 覆盖 (2026-10-31 sss 仪表盘视图层):
 #   1. 整窗组装: Window / ListView / DetailPanel / 分类栏 / 标题带 / 信息行 /
@@ -66,7 +66,8 @@ Describe 'New-SshHostDashboardWindow: 整窗组装与响应式布局' {
                 HasInfo        = ($null -ne $win.InfoLabel)
                 HasSearch      = ($null -ne $win.SearchField)
                 HasShortcutBar = ($null -ne $win.ShortcutBar)
-                BarText        = [string]$win.ShortcutBar.Text
+                BarText        = (($win.ShortcutBar.Subviews | ForEach-Object { [string]$_.Text }) -join '')
+                SubCount       = @($win.ShortcutBar.Subviews).Count
             }
         } $rows
         $result.HasWindow | Should -BeTrue
@@ -144,13 +145,17 @@ Describe 'New-SshHostDashboardWindow: 整窗组装与响应式布局' {
             $win = New-SshHostDashboardWindow -Rows $r -Categories @('All') -ActiveCategory 'All' `
                 -Theme $theme -WindowWidth 160 -WindowHeight 30
             [PSCustomObject]@{
-                Keys = @($win.ShortcutDefs | ForEach-Object { [string]$_.Key })
-                Text = [string]$win.ShortcutBar.Text
+                Keys          = @($win.ShortcutDefs | ForEach-Object { [string]$_.Key })
+                Text          = (($win.ShortcutBar.Subviews | ForEach-Object { [string]$_.Text }) -join '')
+                HasAccentKey  = (@($win.ShortcutBar.Subviews | Where-Object { $_.GetScheme() -eq $theme.Accent }).Count -gt 0)
+                HasHintLabel  = (@($win.ShortcutBar.Subviews | Where-Object { $_.GetScheme() -eq $theme.Hint }).Count -gt 0)
             }
         } $rows
         @($result.Keys) | Should -Not -HaveCount 0
         @($result.Keys) | Should -Contain 'Enter'
         @($result.Keys) | Should -Contain 'Esc'
+        $result.HasAccentKey | Should -BeTrue -Because '键名必须走 Accent 配色'
+        $result.HasHintLabel | Should -BeTrue -Because '标签必须走 Hint 配色'
     }
 
     It '底栏: 宽屏显示完整文档键位集合(Enter / / / Tab / ↑↓ / Esc)' {
@@ -180,7 +185,7 @@ Describe 'New-SshHostDashboardWindow: 整窗组装与响应式布局' {
             foreach ($w in @(40, 72, 120, 160)) {
                 $win = New-SshHostDashboardWindow -Rows $r -Categories @('All') -ActiveCategory 'All' `
                     -Theme $theme -WindowWidth $w -WindowHeight 30
-                $text = [string]$win.ShortcutBar.Text
+                $text = (($win.ShortcutBar.Subviews | ForEach-Object { [string]$_.Text }) -join '')
                 $missing = @()
                 foreach ($def in @($win.ShortcutDefs)) {
                     if (-not $text.Contains([string]$def.Key)) { $missing += [string]$def.Key }
@@ -250,7 +255,7 @@ Describe 'New-SshHostDashboardWindow: 整窗组装与响应式布局' {
         ($result | Where-Object Name -EQ 'Local').IsNormal | Should -BeTrue
     }
 
-    It '搜索态: SearchActive=$true 时显示搜索提示与输入框, 隐藏信息行' {
+    It '搜索态: SearchActive=$true 时显示搜索提示与输入框, 右侧保留计数槽' {
         $rows = & $script:makeRows
         $result = & $script:mod {
             param($r)
@@ -267,7 +272,7 @@ Describe 'New-SshHostDashboardWindow: 整窗组装与响应式布局' {
         } $rows
         $result.PromptVisible | Should -BeTrue
         $result.FieldVisible | Should -BeTrue
-        $result.InfoVisible | Should -BeFalse
+        $result.InfoVisible | Should -BeTrue
         $result.FieldText | Should -BeExactly 'prod'
     }
 

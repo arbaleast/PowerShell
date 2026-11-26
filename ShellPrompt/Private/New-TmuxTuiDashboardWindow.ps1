@@ -266,11 +266,14 @@ function New-TmuxTuiDashboardWindow {
     $isConnected = (-not $isErrorState) -and ([string]$ConnectionState -ne '连接失败')
     $stateText = if ($isConnected) { '● 已连接' } else { '○ 未连接' }
 
-    # 会话计数段(右侧, 紧挨连接徽标): "Sessions: 3 (1 Attached)"
-    $attachedCount = [int]$ViewModel.Counts.Attached
-    $totalCount = [int]$ViewModel.Counts.Total
-    $countsText = "Sessions: $totalCount ($attachedCount Attached)"
-    $countsWidth = (Get-TguiTextWidth -Text $countsText) + 2
+    # 会话计数段（#9b871512 曾放在标题带右侧）
+    # ★ 2026-11-26 一致性收敛: **删除标题带的计数段** —— 它与第二行统计行
+    #   100% 重复(同一组数字说两遍), 而且标题带是英文、统计行是中文, 同一语义
+    #   两种语言并排出现。计数只在统计行出现一次; 标题带右侧只留连接状态徽标
+    #   (那是用户第一眼最需要判断的信息)。字段 CountsLabel 保留为空视图,
+    #   避免外部按旧形状取值时拿到 $null。
+    $countsText = ''
+    $countsWidth = 0
 
     $stateWidth = (Get-TguiTextWidth -Text $stateText) + 2   # +2 = 右侧留白
     $rightWidth = $stateWidth + $countsWidth
@@ -284,8 +287,10 @@ function New-TmuxTuiDashboardWindow {
     }
 
     # 品牌段: "ShellPrompt TMUX" (Cyan) / 主机段: "Host: debian" (White)
-    $brandText = if ($leftWidth -ge 30) { 'ShellPrompt TMUX' }
-    elseif ($leftWidth -ge 16) { 'ShellPrompt' }
+    # ★ 2026-11-26: 标题带删除计数段后左侧变宽, 降级阈值相应上调(34/18) ——
+    #   先给主机名留够空间, 品牌再降级(全称 15 列 + 最小主机段 12 列 ≈ 27)。
+    $brandText = if ($leftWidth -ge 34) { 'ShellPrompt TMUX' }
+    elseif ($leftWidth -ge 18) { 'ShellPrompt' }
     else { 'sss' }
     $brandWidth = (Get-TguiTextWidth -Text $brandText) + 1
     if ($brandWidth -gt $leftWidth) { $brandWidth = $leftWidth }
@@ -349,9 +354,14 @@ function New-TmuxTuiDashboardWindow {
     # 新实现: 拆成 4 片不重叠的 Label:
     #   [会话: N] [·] [Attached: N(亮绿)] [·] [Detached: N(暗灰)]
     #   Attached > 0 时该段显式高亮为亮绿, 与列表里的绿点/绿字形成联动。
-    $totalText = "会话: $($ViewModel.Counts.Total)"
-    $attachedText = "Attached: $($ViewModel.Counts.Attached)"
-    $detachedText = "Detached: $($ViewModel.Counts.Detached)"
+    # ★ 2026-11-26 错误态不显示 0: 探测失败时 "会话: 0" 会被读成"连上了但没有
+    #   会话", 与状态标题行的 "连接失败 · <错误码>" 自相矛盾。未知一律写 '—'。
+    $totalValue = if ($isErrorState) { '—' } else { [string]$ViewModel.Counts.Total }
+    $attachedValue = if ($isErrorState) { '—' } else { [string]$ViewModel.Counts.Attached }
+    $detachedValue = if ($isErrorState) { '—' } else { [string]$ViewModel.Counts.Detached }
+    $totalText = "会话: $totalValue"
+    $attachedText = "Attached: $attachedValue"
+    $detachedText = "Detached: $detachedValue"
     $sepText = '·'
 
     $statsTotal = [System.Activator]::CreateInstance($labelType)
@@ -491,18 +501,28 @@ function New-TmuxTuiDashboardWindow {
                     return
                 }
 
-                # ---- 方向键: 上下移动选中(只重刷旧/新两行) ----
+                # ---- 导航键: ↑↓ / PageUp / PageDown / Home / End ----
                 # 语义与 TableView 一致: 到边界夹取、不循环。
+                # 翻页步长取"列表可视高度 - 1"(留一行上下文, 与 less/vim 同感);
+                # Home/End 用"目标下标 - 当前下标"折算成 delta, 复用同一个移动函数,
+                # 因此滚动同步、详情卡联动、只重刷两行的契约全部自动成立。
                 # Enter / n / r / s / x / q 仍由底部快捷键栏的 Shortcut 接管
                 # (应用级键表), 因此这里**不消费** Enter。
-                $code = [string]$key.KeyCode
-                $delta = 0
-                if ($code -eq 'CursorUp') { $delta = -1 }
-                elseif ($code -eq 'CursorDown') { $delta = 1 }
-                if ($delta -eq 0) { return }
-
                 $list = $global:TguiSessionList
                 if ($null -eq $list) { return }
+                $code = [string]$key.KeyCode
+                $rowCount = @($list.Rows).Count
+                $pageStep = [Math]::Max(1, [int]$list.Height - 1)
+                $delta = 0
+                switch ($code) {
+                    'CursorUp' { $delta = -1 }
+                    'CursorDown' { $delta = 1 }
+                    'PageUp' { $delta = -$pageStep }
+                    'PageDown' { $delta = $pageStep }
+                    'Home' { $delta = -[int]$list.SelectedIndex }
+                    'End' { $delta = $rowCount - 1 - [int]$list.SelectedIndex }
+                }
+                if ($delta -eq 0) { return }
                 if (-not (Move-TmuxTuiSessionSelection -ListView $list -Delta $delta)) { return }
 
                 # 选中行必须可见(2026-11 审计修复): 选中行移出可视区时必须滚动,

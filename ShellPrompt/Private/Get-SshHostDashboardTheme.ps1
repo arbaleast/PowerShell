@@ -2,7 +2,9 @@
 #
 # 背景 (2026-10-31 sss 仪表盘重构):
 #   两个仪表盘(SSH 主机仪表盘 / tmux 会话仪表盘)都需要按语义着色:
-#     主色紫 · 在线绿 · 离线红 · 未知灰 · 次要文本深灰 · 选中行整行紫底。
+#     品牌青 · 在线绿 · 离线红 · 未知灰 · 次要文本深灰 · 选中行**不铺底色**。
+#   ★ 2026-11-26 跨屏收敛: 主机屏的"主色紫 + 选中整行紫底"已撤销, 统一到
+#     tmux 屏的品牌青 + 行首锚点(见下方 Selected*/RowAnchor 的定义注释)。
 #   旧实现把配色散落在各视图的 SetScheme 里(同名方案共用), 新界面需要"同一个
 #   View 上同时出现多种角色色"(状态点绿 + 名称白 + 标签紫 + 时间灰), 因此本文件
 #   统一构造一套**语义 Scheme** 供各视图直接 SetScheme。
@@ -39,16 +41,17 @@ function Get-SshHostDashboardTheme {
         返回 PSCustomObject, 每个字段是一个 Terminal.Gui.Drawing.Scheme 实例:
           Text         正文(白 on 黑)
           Dim          次要文本(深灰 on 黑) —— 最后活跃时间 / 卡片次要字段
-          Accent       强调(亮洋红 on 黑) —— 标题、标签、分类强调
+          Accent       强调(亮青 on 黑) —— 标题、标签、分类强调(与 tmux 屏同品牌色)
           Online       在线(亮绿 on 黑)
           Offline      离线(亮红 on 黑)
           Unknown      未知(深灰 on 黑)
-          Selected     选中行(白 on 洋红) —— 整行紫色背景
-          SelectedDim  选中行内的次要文本(灰 on 洋红)
-          SelectedMeta 选中行内的元信息(灰 on 洋红)
-          TitleBand    标题带(亮洋红 on 黑)
+          Selected     选中行正文(白 on 黑) —— **不铺底色**, 前景提亮
+          SelectedDim  选中行内的次要文本(灰 on 黑)
+          SelectedMeta 选中行内的元信息(灰 on 黑)
+          RowAnchor    选中行首锚点 ▎(亮绿 on 黑)
+          TitleBand    标题带(亮青 on 黑)
           Category     分类项非激活(深灰 on 黑)
-          CategoryActive 分类项激活(白 on 洋红)
+          CategoryActive 分类项激活(黑 on 亮青) —— 小色块, 不是整行底色
           Card         卡片正文(白 on 黑)
           CardBorder   卡片边框(深灰 on 黑)
           Hint         底部提示(深灰 on 黑)
@@ -149,19 +152,27 @@ function Get-SshHostDashboardTheme {
     $theme = [PSCustomObject]@{
         Text           = New-Cn16Scheme -Foreground 'White' -Background 'Black'
         Dim            = New-Cn16Scheme -Foreground 'DarkGray' -Background 'Black'
-        Accent         = New-Cn16Scheme -Foreground 'BrightMagenta' -Background 'Black'
+        # ★ 2026-11-26 跨屏一致性收敛: 品牌色从 BrightMagenta 统一到 tmux 屏的
+        #   BrightCyan(ForestBrand 同色)。两屏同属一个 sss 入口, 不允许两种品牌色。
+        Accent         = New-Cn16Scheme -Foreground 'BrightCyan' -Background 'Black'
         Online         = New-Cn16Scheme -Foreground 'BrightGreen' -Background 'Black'
         Offline        = New-Cn16Scheme -Foreground 'BrightRed' -Background 'Black'
         Unknown        = New-Cn16Scheme -Foreground 'DarkGray' -Background 'Black'
-        Selected       = New-Cn16Scheme -Foreground 'White' -Background 'Magenta'
-        SelectedDim    = New-Cn16Scheme -Foreground 'Gray' -Background 'Magenta'
-        SelectedMeta   = New-Cn16Scheme -Foreground 'Gray' -Background 'Magenta'
-        SelectedOnline = New-Cn16Scheme -Foreground 'BrightGreen' -Background 'Magenta'
-        SelectedOffline = New-Cn16Scheme -Foreground 'BrightRed' -Background 'Magenta'
-        SelectedUnknown = New-Cn16Scheme -Foreground 'Gray' -Background 'Magenta'
-        TitleBand      = New-Cn16Scheme -Foreground 'BrightMagenta' -Background 'Black'
+        # ★ 2026-11-26 取消"选中 = 整行铺底色": 主机屏照抄 tmux 屏 #9b871512 的结论
+        #   (洋红/蓝底在 Windows Terminal 上刺眼, 暗字压亮底不可读)。选中态改由
+        #   行首 1 列锚点(▎, RowAnchor 亮绿) + 前景提亮(名称 White / 次要 Gray)表达,
+        #   背景恒为 Black —— 两个仪表盘的选中语义从此完全一致。
+        #   字段名保持不变(Selected*), 以免所有调用点与既有断言一起翻修。
+        Selected       = New-Cn16Scheme -Foreground 'White' -Background 'Black'
+        SelectedDim    = New-Cn16Scheme -Foreground 'Gray' -Background 'Black'
+        SelectedMeta   = New-Cn16Scheme -Foreground 'Gray' -Background 'Black'
+        SelectedOnline = New-Cn16Scheme -Foreground 'BrightGreen' -Background 'Black'
+        SelectedOffline = New-Cn16Scheme -Foreground 'BrightRed' -Background 'Black'
+        SelectedUnknown = New-Cn16Scheme -Foreground 'Gray' -Background 'Black'
+        TitleBand      = New-Cn16Scheme -Foreground 'BrightCyan' -Background 'Black'
         Category       = New-Cn16Scheme -Foreground 'DarkGray' -Background 'Black'
-        CategoryActive = New-Cn16Scheme -Foreground 'White' -Background 'Magenta'
+        # 分类高亮保留"色块"语义, 但换成品牌青底黑字(小面积, 不是整行底色)
+        CategoryActive = New-Cn16Scheme -Foreground 'Black' -Background 'BrightCyan'
         Card           = New-Cn16Scheme -Foreground 'White' -Background 'Black'
         CardBorder     = New-Cn16Scheme -Foreground 'DarkGray' -Background 'Black'
         Hint           = New-Cn16Scheme -Foreground 'DarkGray' -Background 'Black'
@@ -172,8 +183,11 @@ function Get-SshHostDashboardTheme {
         # Detached = 空闲 = 暗灰(是**已知**状态, 不是"未知", 故不复用 Unknown 语义)
         Attached         = New-Cn16Scheme -Foreground 'BrightGreen' -Background 'Black'
         Detached         = New-Cn16Scheme -Foreground 'DarkGray' -Background 'Black'
-        SelectedAttached = New-Cn16Scheme -Foreground 'BrightGreen' -Background 'Magenta'
-        SelectedDetached = New-Cn16Scheme -Foreground 'Gray' -Background 'Magenta'
+        SelectedAttached = New-Cn16Scheme -Foreground 'BrightGreen' -Background 'Black'
+        SelectedDetached = New-Cn16Scheme -Foreground 'Gray' -Background 'Black'
+        # 选中行行首锚点(1 列): 与 tmux 屏 ┃02┃ 徽标同理 —— 用符号锚定位置,
+        # 不靠铺底色。Attached 语义色不因选中而漂移(两态同一 BrightGreen)。
+        RowAnchor        = New-Cn16Scheme -Foreground 'BrightGreen' -Background 'Black'
 
         # ================================================================
         # 2026-11-06 阶段一(tmux TUI 视觉层级重构)新增的语义角色

@@ -1,4 +1,4 @@
-# Invoke-SshHostDashboard.ps1 - SSH 主机仪表盘的 **事件循环编排层**
+﻿# Invoke-SshHostDashboard.ps1 - SSH 主机仪表盘的 **事件循环编排层**
 #
 # 背景 (2026-10-31 sss 仪表盘重构 · Goal 四 性能主战场):
 #   旧主机选择器用 TableView 渲染, 上下键移动选中时 TG 把**整张表**标脏,
@@ -968,8 +968,15 @@ function Update-SshHostDashboardInfoLine {
     )
 
     if ($null -eq $State.InfoLabel) { return }
+    $width = [int]$State.WindowWidth
+    if ($State.SearchActive) {
+        $countW = if ($width -ge 36) { [Math]::Min(16, [Math]::Max(8, [int][Math]::Floor($width / 4))) } else { $width }
+        $countText = '{0}/{1} 台' -f @($State.Rows).Count, @($State.Profiles).Count
+        $State.InfoLabel.Text = Get-SshHostListClip -Text $countText -Width $countW
+        return
+    }
     $text = Get-SshHostDashboardInfoText -State $State
-    $State.InfoLabel.Text = Get-SshHostListClip -Text $text -Width ([int]$State.WindowWidth)
+    $State.InfoLabel.Text = Get-SshHostListClip -Text $text -Width $width
 }
 
 function Set-SshHostDashboardFilter {
@@ -1051,9 +1058,46 @@ function Set-SshHostDashboardFocusArea {
     $State.FocusArea = $Area
     $State.SearchActive = ($Area -eq 'Search')
 
+    $width = [int]$State.WindowWidth
+    $countW = if ($width -ge 36) { [Math]::Min(16, [Math]::Max(8, [int][Math]::Floor($width / 4))) } else { 0 }
     if ($null -ne $State.SearchPrompt) { $State.SearchPrompt.Visible = $State.SearchActive }
-    if ($null -ne $State.SearchField) { $State.SearchField.Visible = $State.SearchActive }
-    if ($null -ne $State.InfoLabel) { $State.InfoLabel.Visible = (-not $State.SearchActive) }
+    if ($null -ne $State.SearchField) {
+        $State.SearchField.Visible = $State.SearchActive
+        if ($State.Tgui -and $State.Tgui.Types -and $State.Tgui.Types.Dim) {
+            $dimAbs = $State.Tgui.Types.Dim.GetMethod('Absolute', [System.Reflection.BindingFlags]'Public,Static', $null, @([int]), $null)
+            if ($null -ne $dimAbs) {
+                $searchW = [Math]::Max(4, $width - 10 - $(if ($countW -gt 0) { $countW + 1 } else { 0 }))
+                $State.SearchField.Width = $dimAbs.Invoke($null, @($searchW))
+            }
+        }
+    }
+    if ($null -ne $State.InfoLabel) {
+        $State.InfoLabel.Visible = (-not $State.SearchActive) -or ($countW -gt 0)
+        if ($State.Tgui -and $State.Tgui.Types) {
+            $static = [System.Reflection.BindingFlags]'Public,Static'
+            $posAbs = $State.Tgui.Types.Pos.GetMethod('Absolute', $static, $null, @([int]), $null)
+            $dimAbs = $State.Tgui.Types.Dim.GetMethod('Absolute', $static, $null, @([int]), $null)
+            if ($null -ne $posAbs -and $null -ne $dimAbs) {
+                if ($State.SearchActive -and $countW -gt 0) {
+                    $State.InfoLabel.X = $posAbs.Invoke($null, @(($width - $countW)))
+                    $State.InfoLabel.Width = $dimAbs.Invoke($null, @($countW))
+                    $alignName = 'End'
+                }
+                else {
+                    $State.InfoLabel.X = $posAbs.Invoke($null, @(0))
+                    $State.InfoLabel.Width = $dimAbs.Invoke($null, @([Math]::Max(1, $width)))
+                    $alignName = 'Start'
+                }
+                try {
+                    $alignType = $State.Tgui.Types.Label.GetProperty('TextAlignment').PropertyType
+                    $State.InfoLabel.TextAlignment = [Enum]::Parse($alignType, $alignName)
+                } catch {
+                    Write-Verbose "[Set-SshHostDashboardFocusArea] 信息行对齐设置失败: $($_.Exception.Message)"
+                }
+            }
+        }
+    }
+    Update-SshHostDashboardInfoLine -State $State
 
     if ($Area -eq 'Search') {
         try { [void]$State.SearchField.SetFocus() } catch {
@@ -1089,8 +1133,7 @@ function Update-SshHostDashboardShortcutBar {
     # 键位定义与整窗装配共用 Get-SshHostShortcutDef(唯一事实来源),
     # 底栏文案因此**必然**与实际键位一致(Goal 三-4)。
     $defs = @(Get-SshHostShortcutDef -Area $State.FocusArea)
-    $text = Get-SshHostShortcutText -Defs $defs -Width ([int]$State.WindowWidth)
-    $State.ShortcutBar.Text = $text
+    Set-SshHostShortcutBarContent -Bar $State.ShortcutBar -Defs $defs -Width ([int]$State.WindowWidth) -Theme $State.Theme -Tgui $State.Tgui
 }
 
 function Register-SshHostDashboardKeyHandler {
@@ -1280,6 +1323,40 @@ function Invoke-SshHostDashboardKey {
             Move-SshHostDashboardSelection -State $State -Delta 1
             return $true
         }
+        # ★ 2026-11-26 导航补齐: 主机多到几十台时逐行挪不可接受。
+        #   步长 = "列表可视高度 - 1"(留一行上下文); Home/End 折算成 delta,
+        #   复用同一个移动函数 —— 滚动同步与详情异步探测的护栏全部照旧。
+        'PageUp' {
+            $pageStep = [Math]::Max(1, [int]$State.ListView.Height - 1)
+            Move-SshHostDashboardSelection -State $State -Delta (- $pageStep)
+            return $true
+        }
+        'PageDown' {
+            $pageStep = [Math]::Max(1, [int]$State.ListView.Height - 1)
+            Move-SshHostDashboardSelection -State $State -Delta $pageStep
+            return $true
+        }
+        'Home' {
+            $listView = $State.ListView
+            if ($null -ne $listView) {
+                Move-SshHostDashboardSelection -State $State -Delta (- [int]$listView.SelectedIndex)
+            }
+            return $true
+        }
+        'End' {
+            $listView = $State.ListView
+            if ($null -ne $listView) {
+                $rowCount = @($listView.Rows).Count
+                Move-SshHostDashboardSelection -State $State -Delta ($rowCount - 1 - [int]$listView.SelectedIndex)
+            }
+            return $true
+        }
+        'BackTab' {
+            # Tab 是单向(列表 -> 搜索); BackTab 让"回到列表"也有键位,
+            # 不改变既有 Tab 语义(搜索框自己的 Esc/Tab 仍优先)。
+            Set-SshHostDashboardFocusArea -State $State -Area 'List'
+            return $true
+        }
         'Enter' {
             $rows = @($State.ListView.Rows)
             if ($State.SelectedIndex -ge 0 -and $State.SelectedIndex -lt $rows.Count) {
@@ -1333,7 +1410,13 @@ function Move-SshHostDashboardCategory {
         [int]$Delta
     )
 
+    # ★ 2026-11-26 禁止越界到不可见分类: 窄屏下 CategoryBar 只渲染了放得下的
+    #   前 N 个分类; 若仍按全量 Categories 移动, 光标会跳进"屏幕上不存在"的分类,
+    #   用户表现为按 ←→ 没反应(高亮无处可画)。有渲染清单时只在其内移动。
     $categories = @($State.Categories)
+    if ($null -ne $State.CategoryBar -and @($State.CategoryBar).Count -gt 0) {
+        $categories = @($State.CategoryBar | ForEach-Object { [string]$_.Name })
+    }
     if ($categories.Count -eq 0) { return }
     $index = -1
     for ($i = 0; $i -lt $categories.Count; $i++) {

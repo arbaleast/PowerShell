@@ -12,11 +12,14 @@
 #   旧/新两行的 Scheme(Label 的 SetScheme 会把该 Label 标脏), TG 原生
 #   局部刷新只重画这两行, 不碰列表其余部分, 也不需要任何 Application.Refresh。
 #
-# ★ 为什么不用单个 Label 承载整行(而拆成 6 个 Label):
+# ★ 为什么不用单个 Label 承载整行(而拆成 7 个 Label):
 #   TG 2.4.10 的 Label 只有单一 Attribute, 无法在同一行里混排"绿点 / 白名称 /
-#   暗灰分组 / 紫标签 / 灰时间"。行的**背景条**由整行宽的 Label(空格文本)提供
+#   暗灰分组 / 青标签 / 灰时间"。行的**背景条**由整行宽的 Label(空格文本)提供
 #   —— 实测 Label 会按自身 Scheme 刷背景色(p22-bg3.ps1 取证: 空格 Label 的
-#   单元格 bg = #FF00FF), 所以"选中行整行紫底"是真实背景而不是字符模拟。
+#   单元格 bg = #FF00FF)。
+#   ★ 2026-11-26: 背景条**恒为黑底**, 不再用来画选中态(整行紫底已撤销);
+#     选中态由 X=0 的 1 列锚点 ▎(RowAnchor 亮绿) + 前景提亮表达 ——
+#     与 tmux 屏的 ┃02┃ 徽标是同一套"用符号锚定选中"的语言。
 #
 # ★ 为什么 SetScheme 就足够(不做额外的 SetNeedsDraw 强刷):
 #   p13 实测: 只调用 Label.SetScheme 之后, 容器 NeedsDrawRect 不扩张到整表,
@@ -153,7 +156,7 @@ function Get-SshHostListGeometry {
 function New-SshHostListView {
     <#
     .SYNOPSIS
-        组装左侧主机列表(容器 View + 每行 6 个 Label 的槽位)。
+        组装左侧主机列表(容器 View + 每行 7 个 Label 的槽位)。
 
     .DESCRIPTION
         行槽位数 = 列表可视高度; 槽位是**固定**的, 滚动时复用槽位重填内容
@@ -240,7 +243,10 @@ function New-SshHostListView {
         $rowView.Height = $dimAbsolute.Invoke($null, @(1))
         [void]$rowView.SetScheme($Theme.Text)
 
-        # 背景条: 整行宽的空格 Label —— 选中时换成紫底方案, 得到"整行高亮"
+        # 背景条: 整行宽的空格 Label —— ★ 2026-11-26 起**恒为黑底正文方案**。
+        # 旧实现选中时换洋红底, 与 tmux 屏 #9b871512 的结论("选中不再铺底色")
+        # 相反, 且在 Windows Terminal 上刺眼、暗字压亮底不可读。现在它只负责
+        # "把上一帧的残影擦干净", 选中态由下面的 Anchor 列承担。
         $bg = [System.Activator]::CreateInstance($labelType)
         $bg.Text = (' ' * $Width)
         $bg.Width = $dimAbsolute.Invoke($null, @($Width))
@@ -264,6 +270,9 @@ function New-SshHostListView {
             return $lbl
         }
 
+        # 选中行首锚点(1 列, X=0): 与 tmux 屏的序号徽标同构 —— 选中态靠符号
+        # 锚定, 不靠整行底色。DotX = 1, 列 0 原本空着, 不占任何列预算。
+        $anchor = New-RowLabel -X 0 -W 1 -Text '' -Scheme $Theme.Dim
         $dot = New-RowLabel -X $geo.DotX -W $geo.DotWidth -Text '' -Scheme $Theme.Unknown
         $name = New-RowLabel -X $geo.NameX -W $geo.NameWidth -Text '' -Scheme $Theme.Text
         $group = New-RowLabel -X $geo.GroupX -W ([Math]::Max(1, $geo.GroupWidth)) -Text '' -Scheme $Theme.Dim
@@ -277,13 +286,14 @@ function New-SshHostListView {
             Write-Verbose "[New-SshHostListView] 时间列右对齐设置失败: $($_.Exception.Message)"
         }
 
-        foreach ($lbl in @($bg, $dot, $name, $group, $tags, $time)) { [void]$rowView.Add($lbl) }
+        foreach ($lbl in @($bg, $anchor, $dot, $name, $group, $tags, $time)) { [void]$rowView.Add($lbl) }
         [void]$container.Add($rowView)
 
         $slots.Add([PSCustomObject]@{
                 Index  = $i
                 View   = $rowView
                 Bg     = $bg
+                Anchor = $anchor
                 Dot    = $dot
                 Name   = $name
                 Group  = $group
@@ -361,6 +371,8 @@ function Set-SshHostListSlot {
         # 空格位: 背景用正文方案(黑底)把缩放/过滤后的残影擦掉
         $slot.Bg.Text = (' ' * $ListView.Width)
         [void]$slot.Bg.SetScheme($theme.Text)
+        $slot.Anchor.Text = ' '
+        [void]$slot.Anchor.SetScheme($theme.Dim)
         $slot.Dot.Text = ''
         [void]$slot.Dot.SetScheme($theme.Unknown)
         $slot.Name.Text = ''
@@ -376,8 +388,19 @@ function Set-SshHostListSlot {
 
     $row = $ListView.Rows[$RowIndex]
 
-    # ---- 背景条 + 各行配色(选中态换"紫底"配套方案) ----
-    [void]$slot.Bg.SetScheme($(if ($Selected) { $theme.Selected } else { $theme.Text }))
+    # ---- 背景条恒为黑底; 选中态改由"行首锚点 + 前景提亮"表达 ----
+    # (2026-11-26 与 tmux 屏统一: 不给任何一行铺饱和底色)
+    [void]$slot.Bg.SetScheme($theme.Text)
+
+    # 选中锚点: ▎(U+258E) 亮绿, 不选中留 1 列空格 —— 两态列宽一致, 名称不位移
+    if ($Selected) {
+        $slot.Anchor.Text = [string][char]0x258E
+        [void]$slot.Anchor.SetScheme($theme.RowAnchor)
+    }
+    else {
+        $slot.Anchor.Text = ' '
+        [void]$slot.Anchor.SetScheme($theme.Dim)
+    }
 
     $dotScheme = switch ($row.StatusRole) {
         'Online' { if ($Selected) { $theme.SelectedOnline } else { $theme.Online } }

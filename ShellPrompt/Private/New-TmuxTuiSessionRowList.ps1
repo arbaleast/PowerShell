@@ -122,9 +122,10 @@ function Get-TmuxTuiSessionRowGeometry {
         [int]$Width
     )
 
-    # 序号徽标: "┃02┃" = 1 + 2 + 1 = 4 列可见字符; 徽标占 6 列
-    # (左边 1 列空隙 + 4 列徽标 + 右边 1 列空隙), 未选中态用空格占位,
-    # 保证"选中/未选中"两态的会话名起点**完全对齐**。
+    # 序号徽标: 两态**同形** ┃02┃ —— 只换颜色(选中 BrightGreen / 未选中 DarkGray)。
+    # ★ 2026-11-26 修复: 旧实现未选中用 "  02  "(空格占位), 数字比选中态右移
+    #   1 列 —— 会话名虽不动, 但序号本身在切换选中时会横向跳一下。同形后
+    #   数字位置完全固定, 选中态只由颜色与前景提亮表达。
     $dotX = 1
     $dotWidth = 6
     $statusWidth = 6
@@ -443,7 +444,7 @@ function Set-TmuxTuiSessionSlot {
             $slot.Status.Text = ''
         }
 
-        $slot.Windows.Text = Get-SshHostListClip -Text ("$windowsCount" + 'w') -Width $geo.WindowsWidth
+        $slot.Windows.Text = Get-SshHostListClip -Text "$windowsCount" -Width $geo.WindowsWidth
         [void]$slot.Windows.SetScheme($theme.ForestWinCountOn)
         return
     }
@@ -452,7 +453,8 @@ function Set-TmuxTuiSessionSlot {
     [void]$slot.Bg.SetScheme($theme.Text)
 
     # 序号徽标: 纯空格占位(与选中态同宽 -> 会话名起点对齐)
-    $slot.Dot.Text = "  $badge  "
+    # 未选中徽标与选中态**同形**（只换配色）—— 序号位置不随选中态漂移
+    $slot.Dot.Text = ([string][char]0x2503) + $badge + ([string][char]0x2503)
     [void]$slot.Dot.SetScheme($theme.ForestBadgeOff)
 
     $slot.Name.Text = Get-SshHostListClip -Text ([string]$row.Session) -Width $geo.NameWidth
@@ -467,7 +469,7 @@ function Set-TmuxTuiSessionSlot {
         $slot.Status.Text = ''
     }
 
-    $slot.Windows.Text = Get-SshHostListClip -Text ("$windowsCount" + 'w') -Width $geo.WindowsWidth
+    $slot.Windows.Text = Get-SshHostListClip -Text "$windowsCount" -Width $geo.WindowsWidth
     [void]$slot.Windows.SetScheme($theme.ForestWinCount)
 }
 

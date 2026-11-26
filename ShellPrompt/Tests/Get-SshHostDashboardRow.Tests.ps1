@@ -1,4 +1,4 @@
-# Get-SshHostDashboardRow.Tests.ps1 - SSH 主机仪表盘**行视图模型**的契约测试
+﻿# Get-SshHostDashboardRow.Tests.ps1 - SSH 主机仪表盘**行视图模型**的契约测试
 #
 # 覆盖 (2026-10-31 sss 仪表盘视图层):
 #   1. Get-SshHostRelativeTime: '—' / '刚刚' / '5m' / '2h' / '3d' / '2w' 五种形态
@@ -95,12 +95,20 @@ Describe 'Get-SshHostStatusPresentation: 状态展示三元组' {
         $p.StatusGlyph | Should -BeExactly ([string][char]0x25CF)
     }
 
-    It 'Unknown => 未知 / Unknown 角色 / 实心圆点' {
+    It 'Failed => 失败 / Offline 角色 / 叉号' {
+        $p = & $script:mod { Get-SshHostStatusPresentation -Status 'Failed' }
+        $p.Status | Should -BeExactly 'Failed'
+        $p.StatusText | Should -BeExactly '失败'
+        $p.StatusRole | Should -BeExactly 'Offline'
+        $p.StatusGlyph | Should -BeExactly ([string][char]0x00D7)
+    }
+
+    It 'Unknown => 未知 / Unknown 角色 / 空心圆点' {
         $p = & $script:mod { Get-SshHostStatusPresentation -Status 'Unknown' }
         $p.Status | Should -BeExactly 'Unknown'
         $p.StatusText | Should -BeExactly '未知'
         $p.StatusRole | Should -BeExactly 'Unknown'
-        $p.StatusGlyph | Should -BeExactly ([string][char]0x25CF)
+        $p.StatusGlyph | Should -BeExactly ([string][char]0x25CB)
     }
 
     It '脏状态(空串/乱码)一律退化为 Unknown, 绝不猜成在线' {

@@ -202,9 +202,10 @@ Describe 'TGUI 仪表盘标题带与统计联动 (2026-11-06 阶段一配色契�
         $result.CountsIsSummaryKey | Should -BeTrue -Because '会话计数段走 ForestSummaryKey(DarkGray)'
     }
 
-    It '会话计数段文案恰好是 "Sessions: 2 (1 Attached)"' {
+    It '标题带不再重复会话计数: CountsLabel 为空(计数只在统计行出现一次)' {
         $win = Get-Win -Vm (Get-VmByMode -Mode 'Session')
-        [string]$win.CountsLabel.Text | Should -BeExactly 'Sessions: 2 (1 Attached)'
+        [string]$win.CountsLabel.Text | Should -BeExactly '' -Because '与统计行重复的 "Sessions: N (M Attached)" 已删除'
+        [string]$win.StatsLabels[0].Text | Should -Match '会话: 2'
     }
 
     It '品牌段文案是 "ShellPrompt TMUX"(窄屏降级为 ShellPrompt / sss)' {
@@ -382,7 +383,8 @@ Describe 'TGUI 仪表盘主题配色 (2026-10-30 真机验收补修)' {
         $selBg | Should -Be $plainBg -Because '选中态与未选中态的背景必须完全一致'
         # 都不是蓝底 / 洋红底
         $selBg | Should -Not -Be $list.Theme.SelectionBg -Because '高饱和蓝底已取消'
-        $selBg | Should -Not -Be $list.Theme.Selected -Because '洋红底造成红绿眩光, 已取消'
+        # ★ 2026-11-26: 共享主题的 Selected 已改为黑底, 不能再拿它当"洋红基准";
+        #   洋红改用背景 RGB 判定(见下方 $selRgb 断言)。
         # 背景 RGB 逐通道比对: 黑底(0,0,0)
         $selAttr = $selBg.Normal
         $plainAttr = $plainBg.Normal
@@ -390,6 +392,8 @@ Describe 'TGUI 仪表盘主题配色 (2026-10-30 真机验收补修)' {
         $plainRgb = "$($plainAttr.Background.R),$($plainAttr.Background.G),$($plainAttr.Background.B)"
         $selRgb | Should -Be $plainRgb
         $selRgb | Should -Be '0,0,0' -Because '背景恒为纯黑, 不铺任何饱和底色'
+        $selRgb | Should -Not -Be '255,0,255' -Because '洋红底造成红绿眩光, 已取消'
+        $selRgb | Should -Not -Be '0,0,255' -Because '蓝底同样已取消'
     }
 
     It '选中行的可见差异来自前景(序号徽标 + 亮起的会话名), 而不是底色' {
@@ -474,11 +478,14 @@ Describe 'TGUI 仪表盘视觉层次 (2026-10-31 UI 升级)' {
     }
 
     It '窄终端下标题降级为短形态, 连接状态徽标仍然完整可见' {
-        # 40 列: 左侧宽度不足以放全称 -> 标题走短形态
+        # ★ 2026-11-26: 标题带删除重复的计数段后左侧变宽 —— 40 列可放短形态
+        #   (ShellPrompt), 只有再窄(20 列)才压到 sss; 连接徽标在两档都完整。
         $win = Get-Win -Vm (Get-VmByMode -Mode 'Session') -Width 40
         $win.StateLabel.Text | Should -BeExactly '● 已连接'
-        $win.BrandLabel.Text | Should -Not -Match 'ShellPrompt' -Because '40 列放不下全称, 必须降级'
-        $win.BrandLabel.Text | Should -Match 'sss'
+        $win.BrandLabel.Text | Should -BeExactly 'ShellPrompt' -Because '40 列放得下短形态, 放不下全称'
+        $tiny = Get-Win -Vm (Get-VmByMode -Mode 'Session') -Width 20
+        $tiny.BrandLabel.Text | Should -BeExactly 'sss' -Because '20 列只够三字母标识'
+        $tiny.StateLabel.Text | Should -BeExactly '● 已连接'
     }
 
     It '连接状态徽标与品牌段配色不同(状态是独立视觉层, 不靠位置区分)' {

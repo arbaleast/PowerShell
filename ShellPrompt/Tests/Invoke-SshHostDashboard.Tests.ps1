@@ -1,4 +1,4 @@
-# Invoke-SshHostDashboard.Tests.ps1 - SSH 主机仪表盘**编排层**的契约测试
+﻿# Invoke-SshHostDashboard.Tests.ps1 - SSH 主机仪表盘**编排层**的契约测试
 #
 # 覆盖 Goal 四/七 的硬指标(无头可测的部分):
 #   1. 非交互护栏: 输入/输出被重定向时**绝不**进事件循环(直接返回 $null);
@@ -326,18 +326,35 @@ Describe 'Invoke-SshHostDashboard (编排层契约)' {
                 # → 切到下一个分类
                 (Invoke-SshHostDashboardKey -State $state -Key $right) | Should -BeTrue
                 $state.Category | Should -Be 'AWS'
-                # / 进入搜索态
+                # / 进入搜索态(右侧计数槽仍保持可见, 不吞掉命中数)
                 (Invoke-SshHostDashboardKey -State $state -Key $slashKey) | Should -BeTrue
                 $state.FocusArea | Should -Be 'Search'
                 $state.SearchField.Visible | Should -BeTrue
+                $state.InfoLabel.Visible | Should -BeTrue
+                [string]$state.InfoLabel.Text | Should -Match '\d+/\d+ 台'
                 # Tab 从搜索态回到列表
                 # 搜索态下 Enter / Tab 由**搜索框自己的处理器**接管 —— 通用 KeyDown
                 # 必须返回 $false, 否则会和搜索框处理器双触发(按一次走两遍)。
                 (Invoke-SshHostDashboardKey -State $state -Key $tab) | Should -BeFalse
                 (Invoke-SshHostDashboardKey -State $state -Key $enter) | Should -BeFalse
-                # 回到列表焦点后再验证 Enter / Esc
+                # 回到列表焦点后再验证 End / Home / BackTab / Enter / Esc
                 Set-SshHostDashboardFocusArea -State $state -Area 'List'
                 $state.FocusArea | Should -Be 'List'
+                $endKey = $keyT.GetProperty('End').GetValue($null)
+                $homeKey = $keyT.GetProperty('Home').GetValue($null)
+                $backTabKey = [PSCustomObject]@{ KeyCode = 'BackTab'; AsGrapheme = '' }
+                (Invoke-SshHostDashboardKey -State $state -Key $endKey) | Should -BeTrue
+                $state.SelectedIndex | Should -Be 1
+                (Invoke-SshHostDashboardKey -State $state -Key $homeKey) | Should -BeTrue
+                $state.SelectedIndex | Should -Be 0
+                (Invoke-SshHostDashboardKey -State $state -Key $backTabKey) | Should -BeTrue
+                $state.FocusArea | Should -Be 'List'
+                # 窄屏分类栏只显示前 2 项时, → 不得越界到不可见分类
+                $state.Categories = @('All', 'AWS', 'HiddenCat')
+                $state.CategoryBar = @($state.CategoryBar | Select-Object -First 2)
+                $state.Category = 'AWS'
+                (Invoke-SshHostDashboardKey -State $state -Key $right) | Should -BeTrue
+                $state.Category | Should -Be 'AWS'
                 # Enter 选中当前主机 => 请求连接
                 (Invoke-SshHostDashboardKey -State $state -Key $enter) | Should -BeTrue
                 # 动作值经 global 传给事件循环(PSAvoidGlobalVars 用 Get-Variable 读取,

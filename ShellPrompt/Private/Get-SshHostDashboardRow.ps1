@@ -66,16 +66,20 @@ function Get-SshHostStatusPresentation {
         把远端探测状态映射成列表/详情共用的展示三元组。
 
     .DESCRIPTION
-        状态语义固定三态(与 Get-SshHostDetail 的 Status 对齐):
+        状态语义(与 Get-SshHostDetail 的 Status 对齐) —— ★ 2026-11-26 从三态扩到四态:
           Online  -> '在线'  / '●' / Theme 角色 Online
           Offline -> '离线'  / '●' / Theme 角色 Offline
-          Unknown -> '未知'  / '●' / Theme 角色 Unknown
-        状态点统一用 ●(U+25CF, East Asian Width = Ambiguous, 主流等宽字体按
-        单列渲染); 不用 ✗/↗ 这类宽度不一致或字体缺失率高的符号做**列对齐**
-        元素, 它们只出现在详情卡片的自由文本里。
+          Failed  -> '失败'  / '×' / Theme 角色 Offline(红)
+          Unknown -> '未知'  / '○' / Theme 角色 Unknown
+        为什么要拆出 Failed: 探测作业**异常结束**(作业 Failed/Stopped、或远端
+        命令失败)曾被归一化成 Unknown, 于是"刚连不上"与"还没探过"在列表里
+        长得一模一样(同一个灰实心点), 用户看不出该不该重试。
+        符号选择: 状态点列必须等宽, 故 Online/Offline 仍用 ●(U+25CF);
+        未探测改用 ○(U+25CB, 字体覆盖率高, 与 tmux 屏的 ○ Det 同源);
+        失败用 ×(U+00D7, Latin-1 补充区, 不存在字体缺字风险)。
 
     .PARAMETER Status
-        远端探测状态 'Online' | 'Offline' | 'Unknown'(其它值按 Unknown 处理)。
+        远端探测状态 'Online' | 'Offline' | 'Failed' | 'Unknown'(其它值按 Unknown 处理)。
 
     .OUTPUTS
         [PSCustomObject] Status/StatusText/StatusGlyph/StatusRole
@@ -91,11 +95,14 @@ function Get-SshHostStatusPresentation {
         [string]$Status = 'Unknown'
     )
 
-    $glyph = [string][char]0x25CF   # ●
+    $dotGlyph = [string][char]0x25CF   # ● 实心(已知状态: 在线/离线)
+    $ringGlyph = [string][char]0x25CB  # ○ 空心(未知 = 还没探过)
+    $crossGlyph = [string][char]0x00D7  # × 探测失败(加粗红)
     switch ($Status) {
-        'Online' { return [PSCustomObject]@{ Status = 'Online'; StatusText = '在线'; StatusGlyph = $glyph; StatusRole = 'Online' } }
-        'Offline' { return [PSCustomObject]@{ Status = 'Offline'; StatusText = '离线'; StatusGlyph = $glyph; StatusRole = 'Offline' } }
-        default { return [PSCustomObject]@{ Status = 'Unknown'; StatusText = '未知'; StatusGlyph = $glyph; StatusRole = 'Unknown' } }
+        'Online' { return [PSCustomObject]@{ Status = 'Online'; StatusText = '在线'; StatusGlyph = $dotGlyph; StatusRole = 'Online' } }
+        'Offline' { return [PSCustomObject]@{ Status = 'Offline'; StatusText = '离线'; StatusGlyph = $dotGlyph; StatusRole = 'Offline' } }
+        'Failed' { return [PSCustomObject]@{ Status = 'Failed'; StatusText = '失败'; StatusGlyph = $crossGlyph; StatusRole = 'Offline' } }
+        default { return [PSCustomObject]@{ Status = 'Unknown'; StatusText = '未知'; StatusGlyph = $ringGlyph; StatusRole = 'Unknown' } }
     }
 }
 

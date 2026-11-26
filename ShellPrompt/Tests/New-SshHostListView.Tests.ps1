@@ -360,7 +360,7 @@ Describe 'Set-SshHostListSlot: 槽位渲染与配色' {
         $script:mod = Get-Module -Name 'ShellPrompt'
     }
 
-    It '选中行背景用 Selected 方案, 未选中行背景用正文 Text 方案' {
+    It '选中行**不铺底色**(背景与未选中行同为黑底), 选中态由行首锚点 ▎ 表达' {
         $result = & $script:mod {
             $tg = Get-TguiContext
             $theme = Get-SshHostDashboardTheme -Tgui $tg
@@ -384,12 +384,18 @@ Describe 'Set-SshHostListSlot: 槽位渲染与配色' {
             )
             $lv = New-SshHostListView -Rows $rows -Width 56 -Height 3 -SelectedIndex 0 -Theme $theme -Tgui $tg
             [PSCustomObject]@{
-                SelectedBg   = ($lv.Slots[0].Bg.GetScheme() -eq $theme.Selected)
+                SelectedBg   = ($lv.Slots[0].Bg.GetScheme() -eq $theme.Text)
                 UnselectedBg = ($lv.Slots[1].Bg.GetScheme() -eq $theme.Text)
+                SelAnchor    = [string]$lv.Slots[0].Anchor.Text
+                SelAnchorScheme = ($lv.Slots[0].Anchor.GetScheme() -eq $theme.RowAnchor)
+                OffAnchor    = [string]$lv.Slots[1].Anchor.Text
             }
         }
-        $result.SelectedBg | Should -BeTrue
+        $result.SelectedBg | Should -BeTrue -Because '选中行背景恒为黑底(不再铺洋红)'
         $result.UnselectedBg | Should -BeTrue
+        $result.SelAnchor | Should -BeExactly ([string][char]0x258E) -Because '选中行行首锚点是 ▎(U+258E)'
+        $result.SelAnchorScheme | Should -BeTrue -Because '锚点走 RowAnchor(BrightGreen on Black)'
+        $result.OffAnchor | Should -BeExactly ' ' -Because '未选中行锚点列留空格, 列宽不变'
     }
 
     It '状态点配色跟随 Online / Offline / Unknown' {

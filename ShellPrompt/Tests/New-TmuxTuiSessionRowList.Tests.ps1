@@ -9,8 +9,9 @@
 #   3. New-TmuxTuiSessionRowList: 槽位数 == 可视高度, 容器 CanFocus 为真,
 #      首帧槽位 RowIndex 反映真实行, 选中槽位 Selected 为真;
 #   4. Set-TmuxTuiSessionSlot: **选中行不铺任何饱和底色**(背景恒 Black, 与未选中
-#      行同底), 序号徽标 ┃02┃ / "  01  " 各 6 列, 状态简写 "● Att"/"○ Det",
-#      Attached **恒亮绿**(选中与否同源), 窗口数 "3w" 形态, 选中行任何文本片段
+#      行同底), 序号徽标两态同形 ┃02┃(选中亮绿 / 未选中暗灰), 状态简写 "● Att"/"○ Det",
+#      Attached **恒亮绿**(选中与否同源), 窗口数是纯数字(不再与 "3w ago" 撞记号),
+#      选中行任何文本片段
 #      都不是 DarkGray 前景(暗字压黑底不可读);
 #   5. Update-TmuxTuiSessionSelection: 同下标幂等返回 $false, 换行返回 $true
 #      并同步 SelectedIndex, **只重写旧/新两行**(性能契约: 脏区只两行);
@@ -97,7 +98,7 @@ Describe 'Get-TmuxTuiSessionRowGeometry: 列几何的响应式取舍' {
         $g.DotWidth | Should -Be 6 -Because '徽标列固定 6 列(选中/未选中同宽 => 会话名起点对齐)'
         $g.NameX | Should -Be 7 -Because '会话名紧跟徽标列'
         $g.StatusWidth | Should -Be 6 -Because '状态简写 "● Att" 占 6 列(右对齐)'
-        $g.WindowsWidth | Should -Be 4 -Because '窗口数 "3w" 占 4 列(右对齐)'
+        $g.WindowsWidth | Should -Be 4 -Because '窗口数(纯数字)占 4 列(右对齐)'
     }
 
     It '宽度 64 时三列全留(徽标 / 名称 / 状态 / 窗口数)' {
@@ -290,11 +291,13 @@ Describe 'Set-TmuxTuiSessionSlot: 槽位渲染与配色 (Forest Matrix)' {
                 SameAsPlain  = ($sel -eq $plain)
                 IsText       = ($sel -eq $theme.Text)
                 IsSelectionBg = ($sel -eq $theme.SelectionBg)
-                IsMagenta    = ($sel -eq $theme.Selected)
+                # ★ 2026-11-26: 共享主题的 Selected 已改为黑底(不再是洋红基准),
+                #   所以"是否洋红/蓝底"改用**背景 RGB** 判定, 不依赖某个 Scheme 实例。
+                IsMagenta    = ($sel.Normal.Background.R -eq 255 -and $sel.Normal.Background.G -eq 0 -and $sel.Normal.Background.B -eq 255)
                 SelBg        = "$($sel.Normal.Background.R),$($sel.Normal.Background.G),$($sel.Normal.Background.B)"
                 PlainBg      = "$($plain.Normal.Background.R),$($plain.Normal.Background.G),$($plain.Normal.Background.B)"
-                MagentaBg    = "$($theme.Selected.Normal.Background.R),$($theme.Selected.Normal.Background.G),$($theme.Selected.Normal.Background.B)"
-                BlueBg       = "$($theme.SelectionBg.Normal.Background.R),$($theme.SelectionBg.Normal.Background.G),$($theme.SelectionBg.Normal.Background.B)"
+                MagentaBg    = '255,0,255'
+                BlueBg       = '0,0,255'
             }
         }
         $result.SameAsPlain | Should -BeTrue -Because '选中态与未选中态的背景必须完全一致(黑底)'
@@ -325,7 +328,7 @@ Describe 'Set-TmuxTuiSessionSlot: 槽位渲染与配色 (Forest Matrix)' {
         $result.IsBadge | Should -BeTrue -Because '选中徽标走 ForestBadge(BrightGreen)'
     }
 
-    It '序号徽标: 未选中行是 "  01  "(两位序号 + 两侧留白) 且用 ForestBadgeOff' {
+    It '序号徽标: 未选中行与选中行**同形**(┃01┃), 只换 ForestBadgeOff 配色' {
         $result = & $script:mod {
             $tg = Get-TguiContext
             $theme = Get-TuiDashboardTheme -Tgui $tg
@@ -340,7 +343,7 @@ Describe 'Set-TmuxTuiSessionSlot: 槽位渲染与配色 (Forest Matrix)' {
                 IsBadgeOff = ($slot.Dot.GetScheme() -eq $theme.ForestBadgeOff)
             }
         }
-        $result.Text | Should -BeExactly '  01  '
+        $result.Text | Should -BeExactly ('{0}01{0}' -f [string][char]0x2503) -Because '两态徽标同形, 序号位置不随选中态漂移'
         $result.IsBadgeOff | Should -BeTrue -Because '未选中徽标走 ForestBadgeOff(DarkGray)'
     }
 
@@ -475,7 +478,7 @@ Describe 'Set-TmuxTuiSessionSlot: 槽位渲染与配色 (Forest Matrix)' {
         $result.Windows | Should -BeTrue
     }
 
-    It '窗口数是 "3w" 形态(数字 + w), 两态都是' {
+    It '窗口数是纯数字(右对齐 4 列), 两态一致 —— 不再用 "3w" 与相对时间 "3w ago" 撞记号' {
         $result = & $script:mod {
             $tg = Get-TguiContext
             $theme = Get-TuiDashboardTheme -Tgui $tg
@@ -489,8 +492,8 @@ Describe 'Set-TmuxTuiSessionSlot: 槽位渲染与配色 (Forest Matrix)' {
                 Sel = [string]$lvSel.Slots[0].Windows.Text
             }
         }
-        $result.Off | Should -BeExactly '3w'
-        $result.Sel | Should -BeExactly '3w'
+        $result.Off | Should -BeExactly '3'
+        $result.Sel | Should -BeExactly '3'
     }
 
     It '名称 / 状态 / 窗口数分别落到对应标签(未选中行)' {
@@ -511,8 +514,8 @@ Describe 'Set-TmuxTuiSessionSlot: 槽位渲染与配色 (Forest Matrix)' {
         }
         $result.Name | Should -BeExactly 'alpha'
         $result.Status | Should -BeExactly ('{0} Att' -f [string][char]0x25CF)
-        $result.Windows | Should -BeExactly '7w'
-        $result.Dot | Should -BeExactly '  01  '
+        $result.Windows | Should -BeExactly '7'
+        $result.Dot | Should -BeExactly ('{0}01{0}' -f [string][char]0x2503)
     }
 
     It '窄列时状态与窗口数让位(文本为空), 但徽标与会话名仍在' {
@@ -643,7 +646,7 @@ Describe 'Update-TmuxTuiSessionSelection: 选中移动(只重写两行)' {
                 NewDot = [string]$lv.Slots[1].Dot.Text
             }
         }
-        $result.OldDot | Should -BeExactly '  01  '
+        $result.OldDot | Should -BeExactly ('{0}01{0}' -f [string][char]0x2503)
         $result.NewDot | Should -BeExactly ('{0}02{0}' -f [string][char]0x2503)
     }
 }
