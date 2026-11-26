@@ -44,29 +44,9 @@
 - **异步结果护栏**: 详情面板回填必须 **RequestId 与 `ActiveRequestId` 一致 且 主机名与当前选中主机一致**(双重匹配); 结果本身仍按主机名缓存(那是该主机的事实, 不是污染)。同一时刻至多一个探测在飞。
 - **宽度口径**: 所有列/详情文本一律经 `Get-SshHostListClip` → `Get-TguiTextWidth`(按**显示宽度**, CJK 计 2 列); 全仓没有用 `.Length`/`Substring` 做列对齐的。已与 vendored `Wcwidth` 4.0.0 逐字符比对: `●▸│…→✗▁█⚠·` 等符号与 CJK **全部一致**(0 处不符)。
 
-### TUI 性能基线 (2026-11 实测, Linux + pwsh 7.6.9, 无头)
+### Terminal.Gui 反射红线
 
-| 指标 | 实测 |
-|---|---|
-| 按键处理(含选中态更新) | P50 0.73~0.96ms / P95 ~2.0ms / Max ~16ms |
-| 列表重绘 | 两行重绘 ≈ 14ms/周期; 全量重绘 ≈ 55~63ms/周期(约 4 倍差距 ⇒ 局部重绘确实生效) |
-| 主循环周期 | 25fps → 56ms; 60fps → 45ms; 100fps → 17ms(帧率上限**确实生效**) |
-| 静置 CPU | 25fps 0.67 核 / 60fps 0.72 核 / 100fps 0.75 核(100fps 只多约 12%; 基础占用来自 TG 驱动自身, 与视图数量无关) |
-| 首次装配 | ~0.9s, 其中 `Get-TuiDashboardTheme` 首次 554ms(**一次性 JIT/反射预热**, 第二次起 1.5ms → 0.1ms) |
-| 内存趋势 | 连续移动 200 次: GC 堆 **-4.3MB**, 工作集 +9MB(无泄漏) |
-
-
-### PSTui TableView 留白约束 (P1.7, 2026-10-19 记录; **已存档**)
-
-> PSTui 轨已于 2026-10-30 随 `Modules/PSTui` 删除一并移除, 本节不再是现行行为的约束; 保留为历史裁决记录——其中"禁止对 TG 内部 `TableView.Style` / `ColumnStyle.Width` 作 readonly 字段硬写"的反射红线对现役 TGUI 轨**继续适用**。
-
-- 真机截图观察到的"表格下方大量黑色留白" + 底部状态栏 ("Rows: N | Enter Accept | Esc Close") + 出格式节奏 `Rows.Count < 终端高 - 标题/状态条占用` 的场景下, PSTui `Out-ConsoleGridView` (底层 TG v2 `TableView`) **默认填满分配高度, 不按行数收缩**。
-- 调研路径:
-  - **改 PSTui 内部 `TableView.Style` 或 `ColumnStyle.Width`** (反射改 readonly 字段): 风险中-高, 依赖 TG IL 行为, 升级即破; 现状决定**不实施**。
-  - **弹窗前底部追加状态栏**: 弹窗后 alternate screen buffer 会把 stdout 隔离, 退出后 Spectre 输出会留下, 但同一会话内用户**看不到**, 等于无效; **不实施**。
-  - **PromptWrapper / `Restore-GridViewSelection` 限制可见列宽**: PSScriptAnalyzer 已识别的公开层不暴露列宽参数, 改这条路等同于反射, 风险等价; **不实施**。
-- 结论: PSTui TableView 的"行少时下方留白"是**上游行为约束**, 不在 `ShellPrompt/` 模块可控范围。任何"修复留白"的尝试都属于本项目边界外, 不进入版本控制。
-- 实施纪律: `Private/` 内**禁止**新增/修改对 Terminal.Gui 内部结构的反射代码 (`TableView.Style` / `ColumnStyle.Width` 等 readonly 字段硬写)。如未来 TG 公开层暴露相关参数, 再单独评估。
+`Private/` 内**禁止**新增/修改对 Terminal.Gui 内部结构的反射硬写（如 `TableView.Style` / `ColumnStyle.Width` 等 readonly 字段硬写）。如未来 TG 公开层暴露相关参数, 再单独评估。
 
 ### TGUI 主题配色 (2026-10-30 起)
 
@@ -173,9 +153,9 @@ ShellPrompt.psd1 (RootModule)
 
 ### 渲染层现状
 
-- **TG v2 `TableView` 未暴露 per-row 染色的轻量入口** (`ColumnStyle.ColorGetter` 路线 α 反射实测可行但风险高, 当前**未启用**)。语义靠 State 列文本承担: `●` 已附着 / `⚠` 危险 / `⚠` 备选 / `✗` 不可用。
-- 行级配色的 路线 α (反射 TG `ColumnStyle.ColorGetter`) 已实测可行但风险高 (依赖 TG IL 行为, 升级即可能破), 当前**未启用**, 留作 P1 候选。
-- `sss` tmux 仪表盘沿用 `UI.Theme.Slots` 的 `Focus == Active == Highlight` 语义; 而 **SSH 主机仪表盘自带一套语义 Scheme** ([`Private/Get-SshHostDashboardTheme.ps1`](../../ShellPrompt/Private/Get-SshHostDashboardTheme.ps1), 用 `ColorName16` 直接构造 `Attribute` 绕过 16 色量化), 两套配色**互不影响** —— 后者只挂到自己的视图上、不注册进 `SchemeManager`(理由见 tui-dashboard.md §2.9 / §2.13.2)。
+- 两屏 TUI 均已迁移为**自定义行列表**（[`Private/New-TmuxTuiSessionRowList.ps1`](../../ShellPrompt/Private/New-TmuxTuiSessionRowList.ps1) 与 [`Private/New-SshHostListView.ps1`](../../ShellPrompt/Private/New-SshHostListView.ps1)），不再使用 `TableView`（已移除）。
+- 两屏列表与详情面板共用 [`Private/Get-SshHostDashboardTheme.ps1`](../../ShellPrompt/Private/Get-SshHostDashboardTheme.ps1) 构造的 **`ColorName16` 语义 Scheme（全部 on `Black`）**，通过 `View.SetScheme` 直接挂到各自视图上，不注册进 `SchemeManager`（理由见 tui-dashboard.md §2.9 / §2.13.2）。
+- 选中态统一采用**黑底 + 行首锚点（`▎` / `┃02┃`）+ 前景提亮**，禁止整行高饱和底色。
 
 ### 主题切换约束
 
@@ -189,11 +169,9 @@ ShellPrompt.psd1 (RootModule)
 - wttr 描述色: 客户端字典翻译后由 [`Private/Get-WttrTitleSuffix.ps1`](../../ShellPrompt/Private/Get-WttrTitleSuffix.ps1) 拼到 Title 末尾, 不做染色 (保留文本可读性, Title 区由 TG 配色统一)。
 - 温度色: 同上。
 
-## 提示符 wrapper（2026-10-18 起已移除）
+## 提示符与 Profile 边界
 
-本项目**不接管** `Function:prompt`. 历史版本中的模块侧 `Private/Register-WttrPromptWrapper.ps1` (含 starship lazy init / 锚点替换 / 底部 ASCII 栏拼接) 已于 2026-10-18 整体移除 (含配套 3 个 Pester 文件 + 4 个 Private 工具函数 + `Initialize-StarshipLazy.ps1`; 该撤销未记入 CHANGELOG, 以源码与本文件为准). 用户的 prompt 由 starship 原生接管 (`profile 阶段 2` 同步执行 `$starshipInit = & $starship init powershell --print-full-init; Invoke-Expression ($starshipInit -join "`n")`, PS 7.6+ 必须先 join), 提示符样式不受本项目约束.
-
-**`Microsoft.PowerShell_profile.ps1` 的边界**: profile 始终**仅**做模块加载 + 环境初始化 + 启动配置, 不持有任何 wttr 业务代码 (符合 AGENTS.md 的"profile 不放业务逻辑"原则).
+本项目**不接管** `Function:prompt`。用户的 prompt 由 starship 原生接管（`profile 阶段 2` 同步执行 `$starshipInit = & $starship init powershell --print-full-init; Invoke-Expression ($starshipInit -join "`n")`，PS 7.6+ 必须先 join），提示符样式不受本项目约束。`Microsoft.PowerShell_profile.ps1` 始终**仅**做模块加载 + 环境初始化 + 启动配置，不持有任何业务代码。
 
 ## 交互 UI 标题行天气（2026-10-18 起, 方案 R2）
 

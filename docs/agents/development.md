@@ -5,7 +5,7 @@
 ## 命名与作用域（Naming & Scope）
 
 - **ALWAYS** use approved PowerShell verbs (`Get-Verb`). (e.g., `Get-TmuxSessions`, `Get-SshConfigHosts`). **NEVER** use unapproved verbs like `test1` or `ssh123`.
-- **NEVER** use global variables (`$global:`) without explicit architectural justification. **ALWAYS** prefer `$script:` or local scope.
+- **NEVER** use global variables (`$global:`) without explicit architectural justification（TGUI 事件循环跨回调状态除外，见 [`docs/readme/tui-dashboard.md`](../readme/tui-dashboard.md)）. **ALWAYS** prefer `$script:` or local scope.
 
 ## 函数拆分与单一职责（Function Decomposition & Single Responsibility）
 

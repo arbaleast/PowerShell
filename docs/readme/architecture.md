@@ -25,10 +25,10 @@ PowerShell/
     ├── ShellPrompt.psm1               # 模块入口脚本
     ├── CoreScripts.psd1               # 核心脚本清单(Private 与 Public 全量; 新增/删除/重命名 .ps1 必须同步, ModuleLoad.Tests.ps1 断言一致性)
     ├── Settings.ScriptAnalyzer.psd1   # PSScriptAnalyzer 规则配置
-    ├── CHANGELOG.md
+    ├── CHANGELOG.md                   # 已冻结存根（变更见 git 历史与 PR 描述）
     ├── LICENSE                        # MIT 协议
     ├── Public/                        # 公开命令定义(导出面以 ShellPrompt.psd1 的 FunctionsToExport 为准)
-    ├── Tests/                         # Pester 测试套件: 43 个 *.Tests.ps1 + 3 个诊断脚本 + 3 个门禁入口(Invoke-Tests / Invoke-Lint / Invoke-ProfileSmoke) + 1 个 PSSA 基线; 随开发增删, 以目录为准
+    ├── Tests/                         # Pester 测试套件（*.Tests.ps1）+ 门禁入口(Invoke-Tests / Invoke-Lint / Invoke-ProfileSmoke) + PSSA 基线; 数量以目录为准
     │   └── 门禁入口、Warning 基线与测试/文档义务见 docs/agents/testing.md(文件以 ShellPrompt/Tests/ 目录为准)
     └── Private/                       # 内部辅助函数(不暴露给用户); 全量文件以 CoreScripts.psd1 为准, 此处只列主要文件
         ├── Initialize-Config.ps1      # 配置初始化与缓存(默认配置唯一事实源)
