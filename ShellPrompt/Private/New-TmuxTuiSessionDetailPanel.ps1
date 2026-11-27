@@ -1,4 +1,4 @@
-# New-TmuxTuiSessionDetailPanel.ps1 - tmux 会话仪表盘的**右侧非对称三区驾驶舱**
+﻿# New-TmuxTuiSessionDetailPanel.ps1 - tmux 会话仪表盘的**右侧非对称三区驾驶舱**
 #
 # 背景 (2026-11-06 #9b871512 "Forest Matrix"):
 #   阶段一的实现是"无外框三段式工作区"(SESSION OVERVIEW / WINDOWS / ACTIONS),
@@ -236,6 +236,8 @@ function New-TmuxTuiSessionDetailPanel {
         PreviewBlockHeight = $previewBlockHeight
         PreviewContentRows = $previewContentRows
         PreviewTitleRow = $previewTitleRow
+        PreviewExpanded = $true
+        LastRow         = $null
         # 已应用方案登记(SetScheme 不是幂等 no-op, 等值跳过能缩小脏区)
         AppliedSchemes = @{}
         # 原值登记: 详情区有多个字段, 上下移动时大部分字段的**原值**与上一行
@@ -283,6 +285,9 @@ function Set-TmuxTuiSessionDetail {
         [AllowNull()]
         [object]$Row
     )
+
+    if ($null -eq $Panel) { return }
+    if ($null -ne $Panel.PSObject.Properties['LastRow']) { $Panel.LastRow = $Row }
 
     # ★ 原值未变 -> 直接跳过(2026-11 性能审计修复): 裁剪要逐字符测宽, 是
     #   按键路径上最贵的一步; 上下移动时多个字段里通常只有 1~2 个真的变了。
@@ -360,7 +365,11 @@ function Set-TmuxTuiSessionDetail {
     }
     Update-TmuxTuiWindowRow -Panel $Panel -Windows $windows
 
-    # ---- 右下区: 终端预览 ----
+    # ---- 右下区: 终端预览(收起态或极矮屏不渲染) ----
+    if (($Panel.PSObject.Properties['PreviewExpanded'] -and -not [bool]$Panel.PreviewExpanded) -or
+        [int]$Panel.PreviewBlockHeight -le 0) {
+        return
+    }
     $previewLines = @()
     if ($null -ne $Row.PreviewLines) { $previewLines = @($Row.PreviewLines) }
     # 预览标签 "session:win.pane": 数据层没给现成字段时, 从窗口拓扑里
@@ -647,4 +656,67 @@ function Update-TmuxTuiPreviewBox {
         if ([string]$slots[$i].Text -cne $full) { $slots[$i].Text = $full }
         [void]$slots[$i].SetScheme($theme.ForestPreview)
     }
+}
+
+function Set-TmuxTuiPreviewExpanded {
+    <#
+    .SYNOPSIS
+        展开或收起右侧驾驶舱的终端预览区, 并重算窗口拓扑区可用行数(Issue #3)。
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Panel,
+
+        [Parameter(Mandatory = $false)]
+        [bool]$Expanded = $true,
+
+        [Parameter(Mandatory = $false)]
+        [switch]$Toggle
+    )
+
+    if ($null -eq $Panel) { return }
+    $target = if ($Toggle) { -not [bool]$Panel.PreviewExpanded } else { [bool]$Expanded }
+    if ($target -eq [bool]$Panel.PreviewExpanded) { return }
+
+    $Panel.PreviewExpanded = $target
+    $height = [int]$Panel.Height
+    if ($target) {
+        $blockH = 11
+        if ($height -lt 18) { $blockH = 6 }
+        if ($height -lt 10) { $blockH = 0 }
+        $Panel.PreviewBlockHeight = $blockH
+        $Panel.PreviewContentRows = if ($blockH -gt 0) { $blockH - 3 } else { 0 }
+        $Panel.PreviewTitleRow = if ($blockH -gt 0) { [Math]::Max(5, $height - $blockH) } else { -1 }
+    }
+    else {
+        $Panel.PreviewBlockHeight = 0
+        $Panel.PreviewContentRows = 0
+        $Panel.PreviewTitleRow = -1
+    }
+
+    $showPreview = ($target -and [int]$Panel.PreviewBlockHeight -gt 0)
+    foreach ($pv in @($Panel.Labels['Preview'], $Panel.PreviewBoxTop, $Panel.PreviewBoxBottom)) {
+        if ($null -ne $pv) { $pv.Visible = $showPreview }
+    }
+    foreach ($pr in @($Panel.PreviewRows)) {
+        if ($null -ne $pr) { $pr.Visible = $showPreview }
+    }
+
+    # 释放旧 WinRows 槽位后按新的 zoneBottom 重建, 确保窗口区与预览区永不重叠
+    foreach ($wr in @($Panel.WinRows)) {
+        if ($null -eq $wr) { continue }
+        try {
+            if ($null -ne $wr.Marker) { [void]$Panel.View.Remove($wr.Marker) }
+            if ($null -ne $wr.Label) { [void]$Panel.View.Remove($wr.Label) }
+        } catch {
+            Write-Verbose "[Set-TmuxTuiPreviewExpanded] 移除旧窗口槽位失败: $($_.Exception.Message)"
+        }
+    }
+    $Panel.WinRows = [System.Collections.Generic.List[object]]::new()
+    if ($null -ne $Panel.RawValues) {
+        $Panel.RawValues.Remove('Preview')
+    }
+    Set-TmuxTuiSessionDetail -Panel $Panel -Row $Panel.LastRow
 }

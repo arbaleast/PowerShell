@@ -1,4 +1,4 @@
-# New-TmuxTuiSessionDetailPanel.Tests.ps1 - tmux 仪表盘**右侧驾驶舱**的契约测试
+﻿# New-TmuxTuiSessionDetailPanel.Tests.ps1 - tmux 仪表盘**右侧驾驶舱**的契约测试
 #
 # 覆盖 (2026-11-06 #9b871512 "Forest Matrix"(非对称三区驾驶舱)):
 #   1. New-TmuxTuiSessionDetailPanel: 面板是**普通 View**(无 FrameView 外框),
@@ -586,5 +586,53 @@ Describe 'Update-TmuxTuiPreviewBox: 终端预览线框' {
         }
         $result | Should -Match ('^' + [regex]::Escape([string][char]0x2502) + ' \[No preview') -Because '无快照时显示占位提示'
         $result | Should -Match ('[{0}]$' -f [string][char]0x2502) -Because '占位提示行同样以 │ 收尾'
+    }
+
+    It 'Set-TmuxTuiPreviewExpanded -Toggle 收起预览释放窗口区空间, 再展开恢复 11 行且不重叠' {
+        $result = & $script:mod {
+            $tg = Get-TguiContext
+            $theme = Get-TuiDashboardTheme -Tgui $tg
+            $panel = New-TmuxTuiSessionDetailPanel -Width 60 -Height 30 -HostName 'deb' -Theme $theme -Tgui $tg
+            $row = [PSCustomObject]@{
+                No = 1; Session = 'alpha'; Status = 'Attached'; Windows = 2; Name = 'alpha'
+                Activity = 'Active now'; PaneCount = 2
+                WindowList = @(
+                    [PSCustomObject]@{ Index = 0; Name = 'main'; Active = $true; Panes = 1; Command = 'zsh'; Path = '/home/u'; PathShort = '~' }
+                    [PSCustomObject]@{ Index = 1; Name = 'edit'; Active = $false; Panes = 1; Command = 'nvim'; Path = '/home/u'; PathShort = '~' }
+                )
+                PreviewLines = @('line1')
+            }
+            Set-TmuxTuiSessionDetail -Panel $panel -Row $row
+            $expandedWinSlots = @($panel.WinRows).Count
+            $expandedBlock = [int]$panel.PreviewBlockHeight
+
+            Set-TmuxTuiPreviewExpanded -Panel $panel -Toggle
+            $collapsedWinSlots = @($panel.WinRows).Count
+            $collapsedBlock = [int]$panel.PreviewBlockHeight
+            $collapsedBoxVis = [bool]$panel.PreviewBoxTop.Visible
+
+            Set-TmuxTuiPreviewExpanded -Panel $panel -Toggle
+            $reExpandedWinSlots = @($panel.WinRows).Count
+            $reExpandedBlock = [int]$panel.PreviewBlockHeight
+            $reExpandedBoxVis = [bool]$panel.PreviewBoxTop.Visible
+
+            [PSCustomObject]@{
+                ExpandedWinSlots    = $expandedWinSlots
+                ExpandedBlock       = $expandedBlock
+                CollapsedWinSlots   = $collapsedWinSlots
+                CollapsedBlock      = $collapsedBlock
+                CollapsedBoxVis     = $collapsedBoxVis
+                ReExpandedWinSlots  = $reExpandedWinSlots
+                ReExpandedBlock     = $reExpandedBlock
+                ReExpandedBoxVis    = $reExpandedBoxVis
+            }
+        }
+        $result.ExpandedBlock | Should -Be 11
+        $result.CollapsedBlock | Should -Be 0
+        $result.CollapsedBoxVis | Should -BeFalse
+        $result.CollapsedWinSlots | Should -BeGreaterThan $result.ExpandedWinSlots -Because '收起预览后窗口区必须获得更多可用行'
+        $result.ReExpandedBlock | Should -Be 11
+        $result.ReExpandedBoxVis | Should -BeTrue
+        $result.ReExpandedWinSlots | Should -Be $result.ExpandedWinSlots
     }
 }

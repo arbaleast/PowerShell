@@ -544,6 +544,13 @@ function New-TmuxTuiDashboardWindow {
                 $list = $global:TguiSessionList
                 if ($null -eq $list) { return }
                 $code = [string]$key.KeyCode
+                if ($code -eq 'P') {
+                    if ($null -ne $global:TguiSessionDetail) {
+                        Set-TmuxTuiPreviewExpanded -Panel $global:TguiSessionDetail -Toggle
+                        $key.Handled = $true
+                    }
+                    return
+                }
                 $rowCount = @($list.Rows).Count
                 $pageStep = [Math]::Max(1, [int]$list.Height - 1)
                 $delta = 0
