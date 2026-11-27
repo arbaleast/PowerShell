@@ -1,4 +1,4 @@
-# New-TmuxTuiDashboardWindow.Tests.ps1 - TGUI 整窗组装契约测试(阶段 A, Goal 六-1/2/4)
+﻿# New-TmuxTuiDashboardWindow.Tests.ps1 - TGUI 整窗组装契约测试(阶段 A, Goal 六-1/2/4)
 # 覆盖:
 #   1. 顶部状态区: 品牌 / 主机 / 连接状态三片 Label + 五段统计行(Attached 段联动高亮);
 #   2. 空态/错误态 Label(独立于表格, 不放表格行);
@@ -802,5 +802,29 @@ Describe 'TGUI 仪表盘极端窄屏装配 (40x10)' {
         $result.ListGeometry.StatusWidth | Should -BeGreaterThan 0 -Because '40 列仍放得下状态列(26 列以上)'
         $result.ListGeometry.WindowsWidth | Should -BeGreaterThan 0
         $result.State | Should -BeExactly '● 已连接' -Because '窄屏下连接状态徽标必须完整可见'
+    }
+
+    It '宽屏(120x35)在行 2 显示紧凑列头(不占正文行数), 窄屏(30x20)省略列头' {
+        $result = & $script:mod {
+            $vm = ConvertTo-TmuxTuiViewModel -State @{
+                Status = 'Ok'; Sessions = @([PSCustomObject]@{ Name = 's1'; Status = 'Attached'; Windows = 2 })
+            }
+            $wide = New-TmuxTuiDashboardWindow -ViewModel $vm -HostName 'deb' -ConnectionState '已连接' `
+                -HasSessions $true -Dispatch { } -WindowWidth 120 -WindowHeight 35
+            $narrow = New-TmuxTuiDashboardWindow -ViewModel $vm -HostName 'deb' -ConnectionState '已连接' `
+                -HasSessions $true -Dispatch { } -WindowWidth 30 -WindowHeight 20
+            [PSCustomObject]@{
+                WideHasHeader   = ($null -ne $wide.ListHeader)
+                WideHeaderText  = (($wide.ListHeader.Subviews | ForEach-Object { [string]$_.Text }) -join '|')
+                WideTableTop    = $wide.SessionList.View.Frame.Y
+                NarrowHasHeader = ($null -ne $narrow.ListHeader)
+            }
+        }
+        $result.WideHasHeader | Should -BeTrue
+        $result.WideHeaderText | Should -Match '会话'
+        $result.WideHeaderText | Should -Match '状态'
+        $result.WideHeaderText | Should -Match '窗'
+        $result.WideTableTop | Should -Be 3
+        $result.NarrowHasHeader | Should -BeFalse
     }
 }

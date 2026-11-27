@@ -1,4 +1,4 @@
-# New-TmuxTuiSessionRowList.ps1 - tmux 会话仪表盘的**自定义会话行列表**
+﻿# New-TmuxTuiSessionRowList.ps1 - tmux 会话仪表盘的**自定义会话行列表**
 #
 # 背景 (2026-10-31 sss 仪表盘重构 · tmux 侧并入):
 #   旧实现用 TG 的 TableView 渲染会话表。TableView 每次**选中变化**都把
@@ -43,11 +43,11 @@ function Get-TmuxTuiStateShort {
         把会话状态压成列表用的**简写**(纯函数)。
 
     .DESCRIPTION
-        #9b871512: 左栏变窄后, "Attached"/"Detached" 八个字符会把会话名与
-        状态之间拉出"大跨度黑洞"。改成 5 字符的简写:
-            Attached  -> "● Att"
-            Detached  -> "○ Det"
-        未知/空状态 -> "○ Det"(按空闲处理, 不伪造状态)。
+        #9b871512 + 2026-11-27 Issue #4: 左栏使用紧凑中文状态简写(4 显示列),
+        与主机屏中文状态词一致、且消除 `Att` 英文歧义:
+            Attached  -> "● 连"
+            Detached  -> "○ 闲"
+        未知/空状态 -> "○ 闲"(按空闲处理, 不伪造状态)。
 
         符号 + 文字**双重表达**(16 色终端里不靠颜色单独承载语义):
         实心 ● = 有客户端连着, 空心 ○ = 空闲。
@@ -59,7 +59,7 @@ function Get-TmuxTuiStateShort {
         [string] 简写状态文本。
 
     .EXAMPLE
-        Get-TmuxTuiStateShort -Status 'Attached'   # => '● Attached' 的简写 '● Att'
+        Get-TmuxTuiStateShort -Status 'Attached'   # => '● 连'
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
     [CmdletBinding()]
@@ -73,9 +73,9 @@ function Get-TmuxTuiStateShort {
 
     $filled = [string][char]0x25CF   # ●
     $hollow = [string][char]0x25CB   # ○
-    if ([string]::IsNullOrEmpty($Status)) { return "$hollow Det" }
-    if ($Status -match '(?i)^attached') { return "$filled Att" }
-    return "$hollow Det"
+    if ([string]::IsNullOrEmpty($Status)) { return "$hollow 闲" }
+    if ($Status -match '(?i)^attached') { return "$filled 连" }
+    return "$hollow 闲"
 }
 
 function Get-TmuxTuiSessionRowGeometry {

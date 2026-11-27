@@ -1,4 +1,4 @@
-# New-TmuxTuiDashboardWindow.ps1 - TGUI 仪表盘**整窗组装**(阶段 B 视图层)
+﻿# New-TmuxTuiDashboardWindow.ps1 - TGUI 仪表盘**整窗组装**(阶段 B 视图层)
 #
 # 背景 (2026-10-30 TGUI 迁移 · 阶段 B):
 #   Goal 三: Window = 顶部状态区(产品标题/SSH 主机/连接状态/会话统计)
@@ -435,6 +435,39 @@ function New-TmuxTuiDashboardWindow {
     $detailX = $layout.DetailX
     $detailWidth = $layout.DetailWidth
 
+    # ---- 宽屏紧凑列头(width >= 34): 放在正常态闲置的 HintRow(行 2), 不抢正文行 ----
+    $listHeader = $null
+    if ($listWidth -ge 34 -and $ViewModel.Mode -eq 'Session') {
+        $colGeo = Get-TmuxTuiSessionRowGeometry -Width $listWidth
+        $listHeader = [System.Activator]::CreateInstance($tg.Types.View)
+        $listHeader.X = $posAbsolute.Invoke($null, @(0))
+        $listHeader.Y = $posAbsolute.Invoke($null, @($layout.HintRow))
+        $listHeader.Width = $dimAbsolute.Invoke($null, @($listWidth))
+        $listHeader.Height = $dimAbsolute.Invoke($null, @(1))
+        [void]$listHeader.SetScheme($theme.ForestFrame)
+        foreach ($col in @(
+                @{ X = $colGeo.DotX; W = $colGeo.DotWidth; Text = ' #'; Align = 'Start' }
+                @{ X = $colGeo.NameX; W = $colGeo.NameWidth; Text = '会话'; Align = 'Start' }
+                @{ X = $colGeo.StatusX; W = $colGeo.StatusWidth; Text = '状态'; Align = 'End' }
+                @{ X = $colGeo.WindowsX; W = $colGeo.WindowsWidth; Text = '窗'; Align = 'End' }
+            )) {
+            if ($col.W -le 0) { continue }
+            $hl = [System.Activator]::CreateInstance($labelType)
+            $hl.Text = [string]$col.Text
+            $hl.X = $posAbsolute.Invoke($null, @([int]$col.X))
+            $hl.Y = $posAbsolute.Invoke($null, @(0))
+            $hl.Width = $dimAbsolute.Invoke($null, @([int]$col.W))
+            $hl.Height = $dimAbsolute.Invoke($null, @(1))
+            [void]$hl.SetScheme($theme.ForestFrame)
+            if ($col.Align -eq 'End') {
+                try { $hl.TextAlignment = [Enum]::Parse($alignEnum, 'End') } catch {
+                    Write-Verbose "[New-TmuxTuiDashboardWindow] 列头对齐设置失败: $($_.Exception.Message)"
+                }
+            }
+            [void]$listHeader.Add($hl)
+        }
+    }
+
     $sessionList = New-TmuxTuiSessionRowList -Rows @($ViewModel.SessionRows) -Width $listWidth `
         -Height $layout.TableHeight -SelectedIndex $SelectedIndex -Theme $theme -Tgui $tg
     $sessionList.View.X = $posAbsolute.Invoke($null, @(0))
@@ -561,6 +594,7 @@ function New-TmuxTuiDashboardWindow {
     $showSessionTable = ($ViewModel.Mode -eq 'Session')
     if (-not $showSessionTable) {
         try {
+            if ($null -ne $listHeader) { $listHeader.Visible = $false }
             $sessionList.View.Visible = $false
             if ($null -ne $divider) { $divider.Visible = $false }
             if ($null -ne $detailPanel) { $detailPanel.View.Visible = $false }
@@ -608,6 +642,7 @@ function New-TmuxTuiDashboardWindow {
     # 顺序 = 绘制顺序(后加的盖在上面): 标题带各片宽度不重叠, 不会互相遮挡。
     $bodyViews = [System.Collections.Generic.List[object]]::new()
     foreach ($v in @($lt1, $lt6, $lt7, $lt4, $lt3, $lt5, $sessionList.View)) { $bodyViews.Add($v) }
+    if ($null -ne $listHeader) { $bodyViews.Add($listHeader) }
     foreach ($v in $statsWidths) { $bodyViews.Add($v.Label) }
     if ($null -ne $divider) { $bodyViews.Add($divider) }
     if ($null -ne $detailPanel) { $bodyViews.Add($detailPanel.View) }
@@ -722,6 +757,7 @@ function New-TmuxTuiDashboardWindow {
         #   旧的 .Table / .Source 成员**保留**(指向同一容器 View), 以免
         #   外部/测试按旧形状取视图时拿到 $null。
         SessionList = $sessionList
+        ListHeader  = $listHeader
         Table       = $sessionList.View
         Source      = $null
         DetailPanel = $detailPanel

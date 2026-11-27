@@ -51,9 +51,9 @@ Connection / Activity / Tags / Infrastructure 四张卡片，远端状态**异�
 ```text
 ShellPrompt TMUX   Host: debian                                    ● 已连接
 会话: 3 · Attached: 1 · Detached: 2
- ┃02┃  work-main                ● Att   4   │ SESSION // work-main
- ┃01┃  副业-android构建         ○ Det   6   │ State: ○ Detached (Active 5m ago)
- ┃02┃  scratch                  ○ Det   1   │ Host : debian
+ ┃02┃  work-main                ● 连     4   │ SESSION // work-main
+ ┃01┃  副业-android构建         ○ 闲     6   │ State: ○ Detached (Active 5m ago)
+ ┃02┃  scratch                  ○ 闲     1   │ Host : debian
                                   │ WINDOWS & ACTIVE PROCESSES
                                   │ * 0:main (nvim)
                                   │   └─ ~/work/src

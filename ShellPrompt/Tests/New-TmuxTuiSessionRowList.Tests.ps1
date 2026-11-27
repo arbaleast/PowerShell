@@ -1,4 +1,4 @@
-# New-TmuxTuiSessionRowList.Tests.ps1 - tmux 会话仪表盘**左侧会话行列表**的契约测试
+﻿# New-TmuxTuiSessionRowList.Tests.ps1 - tmux 会话仪表盘**左侧会话行列表**的契约测试
 #
 # 覆盖 (2026-11-06 #9b871512 "Forest Matrix"(翡翠绿/竹青)重构):
 #   1. Get-TmuxTuiStateShort: 状态简写纯函数 —— Attached -> "● Att",
@@ -30,14 +30,14 @@ Describe 'Get-TmuxTuiStateShort: 状态简写(纯函数)' {
         $script:mod = Get-Module -Name 'ShellPrompt'
     }
 
-    It 'Attached -> 恰好 "● Att"(U+25CF 实心圆点 + 空格 + Att)' {
+    It 'Attached -> 恰好 "● 连"(U+25CF 实心圆点 + 空格 + 连)' {
         $result = & $script:mod { Get-TmuxTuiStateShort -Status 'Attached' }
-        $result | Should -BeExactly ('{0} Att' -f [string][char]0x25CF)
+        $result | Should -BeExactly ('{0} 连' -f [string][char]0x25CF)
     }
 
-    It 'Detached -> 恰好 "○ Det"(U+25CB 空心圆点 + 空格 + Det)' {
+    It 'Detached -> 恰好 "○ 闲"(U+25CB 空心圆点 + 空格 + 闲)' {
         $result = & $script:mod { Get-TmuxTuiStateShort -Status 'Detached' }
-        $result | Should -BeExactly ('{0} Det' -f [string][char]0x25CB)
+        $result | Should -BeExactly ('{0} 闲' -f [string][char]0x25CB)
     }
 
     It '大小写不敏感: attached / ATTACHED / detached 都走同一套简写' {
@@ -48,12 +48,12 @@ Describe 'Get-TmuxTuiStateShort: 状态简写(纯函数)' {
                 LowerDetached = Get-TmuxTuiStateShort -Status 'detached'
             }
         }
-        $result.LowerAttached | Should -BeExactly ('{0} Att' -f [string][char]0x25CF)
-        $result.UpperAttached | Should -BeExactly ('{0} Att' -f [string][char]0x25CF)
-        $result.LowerDetached | Should -BeExactly ('{0} Det' -f [string][char]0x25CB)
+        $result.LowerAttached | Should -BeExactly ('{0} 连' -f [string][char]0x25CF)
+        $result.UpperAttached | Should -BeExactly ('{0} 连' -f [string][char]0x25CF)
+        $result.LowerDetached | Should -BeExactly ('{0} 闲' -f [string][char]0x25CB)
     }
 
-    It '空/未知状态按空闲处理 -> "○ Det"(不伪造状态, 不抛异常)' {
+    It '空/未知状态按空闲处理 -> "○ 闲"(不伪造状态, 不抛异常)' {
         $result = & $script:mod {
             [PSCustomObject]@{
                 Empty   = Get-TmuxTuiStateShort -Status ''
@@ -61,9 +61,9 @@ Describe 'Get-TmuxTuiStateShort: 状态简写(纯函数)' {
                 Unknown = Get-TmuxTuiStateShort -Status 'weird'
             }
         }
-        $result.Empty | Should -BeExactly ('{0} Det' -f [string][char]0x25CB)
-        $result.Missing | Should -BeExactly ('{0} Det' -f [string][char]0x25CB)
-        $result.Unknown | Should -BeExactly ('{0} Det' -f [string][char]0x25CB)
+        $result.Empty | Should -BeExactly ('{0} 闲' -f [string][char]0x25CB)
+        $result.Missing | Should -BeExactly ('{0} 闲' -f [string][char]0x25CB)
+        $result.Unknown | Should -BeExactly ('{0} 闲' -f [string][char]0x25CB)
     }
 
     It '简写里绝不含 ASCII 字母 o(严禁用字母 o 充当图标)' {
@@ -77,9 +77,9 @@ Describe 'Get-TmuxTuiStateShort: 状态简写(纯函数)' {
         foreach ($s in $result) {
             $s | Should -Not -Match 'o' -Because '图标必须是 ●/○ 这类正规 Unicode 符号, 不能拿字母 o 顶替'
         }
-        # 结构上: 1 个符号 + 空格 + 3 个字母
+        # 结构上: 1 个符号 + 空格 + 中文状态词(连/闲)
         foreach ($s in $result) {
-            $s | Should -Match ('^[{0}{1}] [A-Za-z]{{3}}$' -f [string][char]0x25CF, [string][char]0x25CB)
+            $s | Should -Match ('^[{0}{1}] [连闲]$' -f [string][char]0x25CF, [string][char]0x25CB)
         }
     }
 }
@@ -372,7 +372,7 @@ Describe 'Set-TmuxTuiSessionSlot: 槽位渲染与配色 (Forest Matrix)' {
         $result.SelNameX2 | Should -Be $result.OffNameX2
     }
 
-    It '状态列是简写形态: Attached -> "● Att", Detached -> "○ Det"' {
+    It '状态列是简写形态: Attached -> "● 连", Detached -> "○ 闲"' {
         $result = & $script:mod {
             $tg = Get-TguiContext
             $theme = Get-TuiDashboardTheme -Tgui $tg
@@ -386,8 +386,8 @@ Describe 'Set-TmuxTuiSessionSlot: 槽位渲染与配色 (Forest Matrix)' {
                 Detached = [string]$lv.Slots[1].Status.Text
             }
         }
-        $result.Attached | Should -BeExactly ('{0} Att' -f [string][char]0x25CF)
-        $result.Detached | Should -BeExactly ('{0} Det' -f [string][char]0x25CB)
+        $result.Attached | Should -BeExactly ('{0} 连' -f [string][char]0x25CF)
+        $result.Detached | Should -BeExactly ('{0} 闲' -f [string][char]0x25CB)
     }
 
     It 'Attached **恒亮绿**: 未选中与选中两态的状态方案都是 ForestAttached(同一实例)' {
@@ -513,7 +513,7 @@ Describe 'Set-TmuxTuiSessionSlot: 槽位渲染与配色 (Forest Matrix)' {
             }
         }
         $result.Name | Should -BeExactly 'alpha'
-        $result.Status | Should -BeExactly ('{0} Att' -f [string][char]0x25CF)
+        $result.Status | Should -BeExactly ('{0} 连' -f [string][char]0x25CF)
         $result.Windows | Should -BeExactly '7'
         $result.Dot | Should -BeExactly ('{0}01{0}' -f [string][char]0x2503)
     }
